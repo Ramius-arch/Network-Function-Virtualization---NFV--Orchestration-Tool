@@ -24,23 +24,28 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install, lint, test, and build backend
-        working-directory: ./Backend
-        run: |
-          npm install
-          npm run lint
-          npm test
-          npm run build
+      - name: Install workspace dependencies
+        run: npm install
 
-      - name: Install, lint, test, and build frontend
-        working-directory: ./Frontend
+      - name: Lint backend
+        run: npm run lint --workspace Backend
+
+      - name: Test backend
+        run: npm test --workspace Backend
+
+      - name: Build backend
+        run: npm run build --workspace Backend
+
+      - name: Lint frontend
+        run: npm run lint --workspace Frontend
+
+      - name: Test frontend
+        run: npm test --workspace Frontend
+
+      - name: Build frontend
         env:
           VITE_BASE_PATH: /Network-Function-Virtualization---NFV--Orchestration-Tool/
-        run: |
-          npm install
-          npm run lint
-          npm test
-          npm run build
+        run: npm run build --workspace Frontend
 
       - name: Verify Docker frontend image build
         run: docker build --target frontend -t atomic-nfv-frontend:latest .
