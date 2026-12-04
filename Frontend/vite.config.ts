@@ -1,28 +1,44 @@
 import react from '@vitejs/plugin-react';
-import dotenv from 'dotenv';
-import { defineConfig as defineVitestConfig } from 'vitest/config'; // Import defineConfig from vitest
+import { loadEnv } from 'vite';
+import { defineConfig as defineVitestConfig } from 'vitest/config';
 
-dotenv.config();
+export default defineVitestConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const apiTarget = env.VITE_API_URL || 'http://localhost:3000';
 
-export default defineVitestConfig(({ mode }) => ({
-  base: mode === 'production' ? '/Network-Function-Virtualization---NFV--Orchestration-Tool/' : '/',
-  plugins: [react()],
-  server: {
-    proxy: {
-      '/api/auth': {
-        target: process.env.VITE_API_URL || 'http://localhost:3000',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
-      },
-      '/api': {
-        target: process.env.VITE_API_URL || 'http://localhost:3000',
-        changeOrigin: true,
+  return {
+    base: env.VITE_BASE_PATH || '/',
+    plugins: [react()],
+    server: {
+      proxy: {
+        '/api/auth': {
+          target: apiTarget,
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api/, ''),
+        },
+        '/api': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
       },
     },
-  },
-  test: {
-    environment: 'jsdom', // or 'happy-dom', see https://vitest.dev/guide/features.html#dom-environment
-    globals: true, // This enables globals like describe, it, expect
-    setupFiles: './vitest.setup.ts', // Setup file for @testing-library/jest-dom
-  },
-}));
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            flow: ['@xyflow/react'],
+            charts: ['chart.js', 'react-chartjs-2'],
+            motion: ['framer-motion'],
+            three: ['three'],
+          },
+        },
+      },
+    },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      setupFiles: './vitest.setup.ts',
+    },
+  };
+});

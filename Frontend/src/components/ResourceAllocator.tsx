@@ -1,167 +1,209 @@
 import React, { useState } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useEnvironment } from '../context/EnvironmentContext';
+import { useOrchestration } from '../context/OrchestrationContext';
 import { fetchAPI } from '../utils/api';
 
 const ResourceAllocator: React.FC = () => {
   const { envMode } = useEnvironment();
-  const [functionName, setFunctionName] = useState('edge-compute-node-12');
-  const [cpu, setCpu] = useState('8');
-  const [memory, setMemory] = useState('32');
+  const { leases, upsertLease, scaleLease } = useOrchestration();
+
+  const [functionName, setFunctionName] = useState('edge-compute-01');
+  const [cpu, setCpu] = useState('4');
+  const [memory, setMemory] = useState('16');
   const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const mockAllocations = [
-    { id: 'all-v9', name: 'firewall-v1', cpu: '4 Cores', mem: '16GB', status: 'active', tenant: 'Security_Team' },
-    { id: 'all-v4', name: 'lb-primary', cpu: '2 Cores', mem: '4GB', status: 'active', tenant: 'Platform_Eng' },
-    { id: 'all-k0', name: 'ids-cluster', cpu: '16 Cores', mem: '64GB', status: 'warning', tenant: 'Security_Team' }
-  ];
+  const handleAllocate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
 
-  const handleAllocate = async () => {
+    const cpuNum = parseInt(cpu, 10);
+    const memNum = parseInt(memory, 10);
+    if (!functionName.trim()) {
+      setError('Enter a target function or workload name.');
+      return;
+    }
+    if (Number.isNaN(cpuNum) || cpuNum < 1 || cpuNum > 64) {
+      setError('vCPU count must be between 1 and 64.');
+      return;
+    }
+    if (Number.isNaN(memNum) || memNum < 1 || memNum > 256) {
+      setError('Memory quota must be between 1 and 256 GB.');
+      return;
+    }
+
     setLoading(true);
-    setStatus('Negotiating hypervisor lease...');
     try {
-      const data = await fetchAPI('/api/resource-allocator/allocate', {
+      await fetchAPI('/api/resource-allocator/allocate', {
         method: 'POST',
-        body: JSON.stringify({ functionName, resources: { cpu, memory } }),
+        body: JSON.stringify({
+          functionName: functionName.trim(),
+          resources: { cpu: `${cpuNum} Cores`, memory: `${memNum}GB` },
+        }),
       });
-      setStatus(`Lease confirmed for ${data.functionName || functionName}. Reserved ${data.allocatedCpu}vCPU / ${data.allocatedMemory} RAM. Status: ${data.status}`);
-    } catch (err: any) {
-      setStatus(`Lease negotiation failed: ${err.message}`);
+      const lease = upsertLease(functionName.trim(), cpuNum, memNum);
+      setStatus(`Reserved ${lease.cpuCores} vCPU / ${lease.memoryGb} GB RAM for ${lease.functionName}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Allocation failed.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleScale = async (direction: 'up' | 'down') => {
+  const handleScale = async (targetName: string, direction: 'up' | 'down') => {
+    setError('');
     setLoading(true);
-    setStatus(`Attempting global resource ${direction}scale...`);
     try {
-      const data = await fetchAPI('/api/resource-allocator/scale', {
+      await fetchAPI('/api/resource-allocator/scale', {
         method: 'POST',
-        body: JSON.stringify({ functionName, scale: direction }),
+        body: JSON.stringify({ functionName: targetName, scale: direction }),
       });
-      setStatus(`Topology re-balanced. ${data.functionName || functionName} scaled to ${data.allocatedCpu} / ${data.allocatedMemory} RAM. Status: ${data.status}`);
-    } catch (err: any) {
-      setStatus(`Scaling failed: ${err.message}`);
+      const scaled = scaleLease(targetName, direction);
+      if (scaled) {
+        setStatus(`Scaled ${scaled.functionName} ${direction} to ${scaled.cpuCores} vCPU / ${scaled.memoryGb} GB RAM.`);
+      } else {
+        setError(`No active lease found for "${targetName}".`);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Scaling failed.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center border-b border-white/5 pb-4">
+    <div className="ops-panel p-6 space-y-6 text-left">
+      <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h3 className="text-xl font-bold font-space-grotesk text-white">
-            {envMode === 'demo' ? 'Virtual Resource Allocation' : 'Resource Inventory Manager'}
-          </h3>
-          <p className="text-[10px] text-slate-500 font-mono tracking-wider uppercase mt-1">L1_HARDWARE_RESERVATION</p>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Compute & Memory Leases</h2>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            Reserve vCPU and RAM quotas or scale active allocations.
+          </p>
         </div>
-        {envMode === 'demo' && (
-          <span className="bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[9px] font-bold font-mono px-2 py-0.5 rounded-full">
-            DEMO_MOCK
-          </span>
-        )}
+        <span className="text-xs font-mono px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+          {envMode === 'demo' ? 'Sandbox' : 'Live API'}
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        
-        {/* Allocator Controls */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="space-y-4">
-            <div className="space-y-1 text-left">
-              <label className="text-[9px] text-slate-400 uppercase font-bold ml-1 font-mono">RESERVATION_NAME</label>
-              <input
-                type="text"
-                className="premium-input w-full font-mono text-sm"
-                value={functionName}
-                onChange={(e) => setFunctionName(e.target.value)}
-              />
-            </div>
+      <form onSubmit={handleAllocate} className="space-y-4">
+        <div className="space-y-1.5">
+          <label htmlFor="alloc-name" className="block text-xs font-medium text-[var(--text-secondary)]">
+            Workload name
+          </label>
+          <input
+            id="alloc-name"
+            type="text"
+            className="ops-input w-full font-mono"
+            value={functionName}
+            onChange={(e) => setFunctionName(e.target.value)}
+            disabled={loading}
+          />
+        </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1 text-left">
-                <label className="text-[9px] text-slate-400 uppercase font-bold ml-1 font-mono">VCPU_COUNT</label>
-                <input
-                  type="text"
-                  className="premium-input w-full font-mono text-sm"
-                  value={cpu}
-                  onChange={(e) => setCpu(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1 text-left">
-                <label className="text-[9px] text-slate-400 uppercase font-bold ml-1 font-mono">RAM_QUOTA_GB</label>
-                <input
-                  type="text"
-                  className="premium-input w-full font-mono text-sm"
-                  value={memory}
-                  onChange={(e) => setMemory(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="pt-4 space-y-4">
-              <button
-                onClick={handleAllocate}
-                disabled={loading}
-                className="w-full py-4 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-bold transition-all uppercase tracking-wider text-xs shadow-lg shadow-violet-600/20 active:scale-95"
-              >
-                {loading ? 'Negotiating...' : 'Reserve Physical Assets'}
-              </button>
-
-              <div className="flex gap-4">
-                <button
-                  onClick={() => handleScale('up')}
-                  disabled={loading}
-                  className="flex-1 border border-white/10 hover:border-violet-500/30 text-white py-3 rounded-2xl font-bold transition-all uppercase text-[10px] tracking-widest bg-slate-900/50 hover:bg-violet-600/10"
-                >
-                  Scale Up
-                </button>
-                <button
-                  onClick={() => handleScale('down')}
-                  disabled={loading}
-                  className="flex-1 border border-red-500/20 text-red-400 py-3 rounded-2xl font-bold hover:bg-red-600/10 transition-all uppercase text-[10px] tracking-widest bg-slate-900/50"
-                >
-                  Scale Down
-                </button>
-              </div>
-            </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <label htmlFor="alloc-cpu" className="block text-xs font-medium text-[var(--text-secondary)]">
+              vCPU cores
+            </label>
+            <input
+              id="alloc-cpu"
+              type="number"
+              min={1}
+              max={64}
+              className="ops-input w-full font-mono tabular-nums"
+              value={cpu}
+              onChange={(e) => setCpu(e.target.value)}
+              disabled={loading}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="alloc-ram" className="block text-xs font-medium text-[var(--text-secondary)]">
+              Memory (GB)
+            </label>
+            <input
+              id="alloc-ram"
+              type="number"
+              min={1}
+              max={256}
+              className="ops-input w-full font-mono tabular-nums"
+              value={memory}
+              onChange={(e) => setMemory(e.target.value)}
+              disabled={loading}
+            />
           </div>
         </div>
 
-        {/* Existing Leases */}
-        <div className="lg:col-span-7 space-y-6">
-          <h4 className="text-[9px] font-bold text-slate-400 uppercase font-mono tracking-widest ml-1 text-left">Active_Lease_Registry</h4>
-          <div className="space-y-3">
-            {mockAllocations.map(alloc => (
-              <div 
-                key={alloc.id} 
-                className="p-4 bg-slate-950/60 border border-white/5 rounded-2xl flex justify-between items-center hover:border-violet-500/30 transition-all duration-300"
-              >
-                <div className="flex flex-col text-left">
-                  <span className="text-sm font-bold text-white font-space-grotesk">{alloc.name}</span>
-                  <span className="text-[8px] text-slate-500 font-mono italic">Tenant: {alloc.tenant}</span>
+        {error && (
+          <p role="alert" className="text-xs text-[var(--status-danger)]">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="btn-press w-full py-2.5 rounded-md bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:bg-white text-sm font-medium disabled:opacity-50 cursor-pointer"
+        >
+          {loading ? 'Updating lease...' : 'Reserve resources'}
+        </button>
+      </form>
+
+      {status && (
+        <div role="status" className="ops-panel-elevated px-3.5 py-2.5 text-xs font-mono text-[var(--status-ok)]">
+          {status}
+        </div>
+      )}
+
+      {/* Active Lease Registry */}
+      <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">Active leases</h3>
+          <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">{leases.length} total</span>
+        </div>
+
+        {leases.length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)] py-4 text-center ops-panel-elevated">
+            No active leases. Reserve compute above to allocate capacity.
+          </p>
+        ) : (
+          <div className="space-y-2.5 max-h-[300px] overflow-y-auto ops-scroll">
+            {leases.map((lease) => (
+              <div key={lease.id} className="ops-panel-elevated px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[var(--text-primary)] truncate">{lease.functionName}</p>
+                  <p className="text-xs font-mono text-[var(--text-muted)] tabular-nums mt-0.5">
+                    {lease.cpuCores} vCPU · {lease.memoryGb} GB · {lease.tenant}
+                  </p>
                 </div>
-                <div className="text-right flex flex-col items-end gap-1.5">
-                  <div className="flex gap-2">
-                    <span className="bg-violet-500/10 text-violet-400 text-[8px] px-2 py-0.5 rounded-lg border border-violet-500/20 uppercase font-mono">{alloc.cpu}</span>
-                    <span className="bg-cyan-500/10 text-cyan-400 text-[8px] px-2 py-0.5 rounded-lg border border-cyan-500/20 uppercase font-mono">{alloc.mem}</span>
-                  </div>
-                  <span className={`text-[8px] font-bold uppercase tracking-wider ${alloc.status === 'active' ? 'text-green-400' : 'text-amber-400'}`}>{alloc.status}</span>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleScale(lease.functionName, 'up')}
+                    aria-label={`Scale up ${lease.functionName}`}
+                    title="Scale up 2x"
+                    className="btn-press p-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleScale(lease.functionName, 'down')}
+                    aria-label={`Scale down ${lease.functionName}`}
+                    title="Scale down 0.5x"
+                    className="btn-press p-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             ))}
-            
-            {/* Telemetry output block */}
-            <div className="mt-6 p-4 border border-white/5 rounded-2xl bg-slate-950/80">
-              <p className="text-[8px] text-violet-400 font-mono lowercase mb-2 text-left">system_operation_output</p>
-              <p className="text-xs text-slate-400 font-mono min-h-[40px] text-left leading-relaxed">
-                {status ? `>> ${status}` : "AWAITING_INPUT_SIGNAL..."}
-              </p>
-            </div>
           </div>
-        </div>
-
+        )}
       </div>
     </div>
   );

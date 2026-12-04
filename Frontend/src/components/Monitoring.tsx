@@ -1,8 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Line } from 'react-chartjs-2';
-import { useEnvironment } from '../context/EnvironmentContext';
-import { fetchAPI } from '../utils/api';
-import { useNotifications } from '../context/NotificationContext';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -13,419 +10,488 @@ import {
   Tooltip,
   Legend,
   Filler,
+  type ChartOptions,
 } from 'chart.js';
+import { AlertTriangle, CheckCircle2, Flame } from 'lucide-react';
+import { useEnvironment } from '../context/EnvironmentContext';
+import { useNotifications } from '../context/NotificationContext';
+import { useOrchestration } from '../context/OrchestrationContext';
+import { fetchAPI } from '../utils/api';
+import {
+  VNF_TELEMETRY_PROFILES,
+  formatThroughput,
+  generateTelemetrySample,
+  parseMemoryToPercent,
+  parseThroughputToMbps,
+  type ScenarioMode,
+  type TelemetryPoint,
+} from '../utils/metrics';
 
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler
-);
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
 
-interface Metric {
-  functionName: string;
-  cpuUsage?: string;
-  memoryUsage?: string;
-  networkThroughput?: string;
-  timestamp: string;
-}
+const SAMPLE_WINDOW = 20;
 
-const VNF_PROFILES: Record<string, { cpuRange: [number, number], memRange: [number, number], trafficRange: [number, number] }> = {
-  'Firewall': { cpuRange: [20, 45], memRange: [4000, 8000], trafficRange: [800, 1200] },
-  'DPI Engine': { cpuRange: [70, 95], memRange: [12000, 16000], trafficRange: [1500, 2500] },
-  'Load Balancer': { cpuRange: [10, 25], memRange: [2000, 4000], trafficRange: [2000, 3500] },
-  'Transcoder': { cpuRange: [85, 99], memRange: [8000, 12000], trafficRange: [400, 800] },
-  'Edge Bridge': { cpuRange: [5, 15], memRange: [1000, 2000], trafficRange: [5000, 8000] }
+const buildInitialSeries = (
+  functionName: string,
+  scenario: ScenarioMode,
+  multipliers: { cpu: number; memory: number; traffic: number },
+): TelemetryPoint[] => {
+  const now = Date.now();
+  return Array.from({ length: SAMPLE_WINDOW }, (_, idx) => {
+    const ts = new Date(now - (SAMPLE_WINDOW - 1 - idx) * 3000).toISOString();
+    return generateTelemetrySample(functionName, scenario, multipliers, ts);
+  });
 };
 
 const Monitoring: React.FC = () => {
   const { envMode } = useEnvironment();
   const { addAlert } = useNotifications();
-  const [functionName, setFunctionName] = useState('Firewall');
-  const [chartData, setChartData] = useState<Metric[]>([]);
-  const [status, setStatus] = useState('');
-  const [tacticalLogs, setTacticalLogs] = useState<string[]>([]);
+  const {
+    vnfs,
+    eventLogs,
+    scenario,
+    cpuMultiplier,
+    trafficMultiplier,
+    memoryMultiplier,
+    setScenario,
+    setMultipliers,
+    appendLog,
+  } = useOrchestration();
 
-  // Simulation controls state (for custom scenarios)
-  const [activeScenario, setActiveScenario] = useState<'nominal' | 'ddos' | 'failover'>('nominal');
-  const [customCpuMultiplier, setCustomCpuMultiplier] = useState<number>(1);
-  const [customTrafficMultiplier, setCustomTrafficMultiplier] = useState<number>(1);
-  const [customMemoryLimit, setCustomMemoryLimit] = useState<number>(1);
+  const selectableNames = vnfs.length > 0 ? vnfs.map((v) => v.name) : Object.keys(VNF_TELEMETRY_PROFILES);
+  const [functionName, setFunctionName] = useState<string>(selectableNames[0] || 'Core Firewall-A');
 
-  // Generate mock chart data incorporating multipliers
-  const generateRealisticChartData = (funcName: string, count: number = 20) => {
-    const profile = VNF_PROFILES[funcName] || { cpuRange: [10, 50], memRange: [1000, 5000], trafficRange: [100, 1000] };
-    const data = [];
-    
-    // Set variables based on active scenario
-    let cpuScale = customCpuMultiplier;
-    let trafficScale = customTrafficMultiplier;
-    let memScale = customMemoryLimit;
-
-    if (activeScenario === 'ddos') {
-      cpuScale = 2.2;
-      trafficScale = 5.5;
-    } else if (activeScenario === 'failover') {
-      cpuScale = 0.15; // backup node active
-      trafficScale = 0.05;
-    }
-
-    for (let i = 0; i < count; i++) {
-      let cpu = Math.floor(Math.random() * (profile.cpuRange[1] - profile.cpuRange[0])) + profile.cpuRange[0];
-      let memory = Math.floor(Math.random() * (profile.memRange[1] - profile.memRange[0])) + profile.memRange[0];
-      let network = Math.floor(Math.random() * (profile.trafficRange[1] - profile.trafficRange[0])) + profile.trafficRange[0];
-
-      // Apply scales
-      cpu = Math.min(Math.floor(cpu * cpuScale), 100);
-      memory = Math.floor(memory * memScale);
-      network = Math.floor(network * trafficScale);
-
-      data.push({
-        functionName: funcName,
-        cpuUsage: `${cpu}%`,
-        memoryUsage: memory > 1024 ? `${(memory / 1024).toFixed(1)}GB` : `${memory}MB`,
-        networkThroughput: network > 1000 ? `${(network / 1000).toFixed(1)}Gbps` : `${network}Mbps`,
-        timestamp: new Date(Date.now() - (count - 1 - i) * 10 * 1000).toISOString(),
-      });
-    }
-    return data;
-  };
+  const multipliersRef = useRef({
+    cpu: cpuMultiplier,
+    memory: memoryMultiplier,
+    traffic: trafficMultiplier,
+  });
+  const scenarioRef = useRef<ScenarioMode>(scenario);
 
   useEffect(() => {
-    setChartData(generateRealisticChartData(functionName));
+    multipliersRef.current = {
+      cpu: cpuMultiplier,
+      memory: memoryMultiplier,
+      traffic: trafficMultiplier,
+    };
+  }, [cpuMultiplier, memoryMultiplier, trafficMultiplier]);
 
-    // Initial log setups
-    const initialLogs = [
-      `[INFO] Target function context switched to ${functionName}`,
-      `[OK] Secure peering established with VIM controller`,
-      `[OK] Real-time metrics streaming initialized successfully`,
-      `[INFO] Baselining environment metrics...`
-    ];
-    setTacticalLogs(initialLogs);
+  useEffect(() => {
+    scenarioRef.current = scenario;
+  }, [scenario]);
 
-    const fetchLatestMetric = async () => {
-      try {
-        const data = await fetchAPI(`/api/monitoring/metrics/${functionName}`);
-        
-        // Scale live metrics if multipliers are active
-        let cpu = parseInt(data.cpuUsage || '0');
-        let network = parseFloat(data.networkThroughput || '0');
+  const [series, setSeries] = useState<TelemetryPoint[]>(() =>
+    buildInitialSeries(functionName, scenario, {
+      cpu: cpuMultiplier,
+      memory: memoryMultiplier,
+      traffic: trafficMultiplier,
+    }),
+  );
 
-        let cpuScale = customCpuMultiplier;
-        let trafficScale = customTrafficMultiplier;
+  // Reset history only when the selected VNF changes
+  useEffect(() => {
+    setSeries(buildInitialSeries(functionName, scenarioRef.current, multipliersRef.current));
+  }, [functionName]);
 
-        if (activeScenario === 'ddos') {
-          cpuScale = 2.2;
-          trafficScale = 5.5;
-        } else if (activeScenario === 'failover') {
-          cpuScale = 0.15;
-          trafficScale = 0.05;
+  // Poll / stream samples every 3s without clearing chart history when sliders move
+  useEffect(() => {
+    let cancelled = false;
+
+    const collectSample = async () => {
+      const currentScenario = scenarioRef.current;
+      const currentMultipliers = multipliersRef.current;
+
+      if (envMode === 'live') {
+        try {
+          const data = await fetchAPI<{
+            cpuUsage?: string;
+            memoryUsage?: string;
+            networkThroughput?: string;
+            timestamp?: string;
+          }>(`/api/monitoring/metrics/${encodeURIComponent(functionName)}`);
+
+          if (cancelled) return;
+          const profile = VNF_TELEMETRY_PROFILES[functionName];
+          const capacityGb = profile?.memCapacityGb ?? 16;
+
+          const point: TelemetryPoint = {
+            timestamp: data.timestamp || new Date().toISOString(),
+            cpuPercent: Math.min(100, Math.max(0, parseInt(data.cpuUsage || '0', 10) || 0)),
+            memoryPercent: parseMemoryToPercent(data.memoryUsage, capacityGb),
+            throughputMbps: parseThroughputToMbps(data.networkThroughput),
+          };
+          setSeries((prev) => [...prev.slice(-(SAMPLE_WINDOW - 1)), point]);
+          return;
+        } catch {
+          // Fall back smoothly to local sample if backend is unreachable
         }
-
-        cpu = Math.min(Math.floor(cpu * cpuScale), 100);
-        network = Math.floor(network * trafficScale);
-
-        const scaledData: Metric = {
-          functionName,
-          cpuUsage: `${cpu}%`,
-          memoryUsage: data.memoryUsage,
-          networkThroughput: data.networkThroughput?.includes('Gb') ? `${network}Gbps` : `${network}Mbps`,
-          timestamp: new Date().toISOString()
-        };
-
-        setChartData((prevData) => {
-          const sliceIndex = prevData.length >= 20 ? 1 : 0;
-          return [...prevData.slice(sliceIndex), scaledData];
-        });
-      } catch (err) {
-        setChartData((prevData) => {
-          const newDataPoint = generateRealisticChartData(functionName, 1)[0];
-          return [...prevData.slice(1), newDataPoint];
-        });
       }
 
-      // Scenario dynamic logs
-      if (Math.random() > 0.6) {
-        let event = '';
-        if (activeScenario === 'ddos') {
-          const alertEvents = [
-            `[ALERT] Massive traffic spike: packet count exceeded limit!`,
-            `[ALERT] Core Ingress interface experiencing packet drops`,
-            `[WARN] CPU Core temperature throttling triggered!`,
-            `[ALERT] Anti-DDoS rate limiter engaged on Edge Firewall`
-          ];
-          event = alertEvents[Math.floor(Math.random() * alertEvents.length)];
-        } else if (activeScenario === 'failover') {
-          const failoverEvents = [
-            `[WARN] Heartbeat missing on Primary VNF node.`,
-            `[INFO] Running local network failover routing checks...`,
-            `[OK] Standby secondary interface loaded. Peering OK.`,
-            `[OK] Redirected 100% of egress traffic to virtualized backup`
-          ];
-          event = failoverEvents[Math.floor(Math.random() * failoverEvents.length)];
-        } else {
-          const normalEvents = [
-            `[OK] Heartbeat received from target virtualization node`,
-            `[INFO] Cache hit intensity stable at 94%`,
-            `[OK] Flow tables synchronized across clusters`,
-            `[INFO] Average latency jitter within limits (4.2ms)`
-          ];
-          event = normalEvents[Math.floor(Math.random() * normalEvents.length)];
-        }
-        setTacticalLogs(prev => [event, ...prev.slice(0, 15)]);
+      if (cancelled) return;
+      const sample = generateTelemetrySample(functionName, currentScenario, currentMultipliers);
+      setSeries((prev) => [...prev.slice(-(SAMPLE_WINDOW - 1)), sample]);
+
+      if (currentScenario === 'ddos' && sample.cpuPercent >= 90) {
+        appendLog(
+          'ALERT',
+          functionName,
+          `CPU saturated at ${sample.cpuPercent}% (${formatThroughput(sample.throughputMbps)}).`,
+        );
       }
     };
 
-    fetchLatestMetric();
-    const interval = setInterval(fetchLatestMetric, 4000);
+    const interval = setInterval(collectSample, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [functionName, envMode, appendLog]);
 
-    return () => clearInterval(interval);
-  }, [functionName, activeScenario, customCpuMultiplier, customTrafficMultiplier, customMemoryLimit]);
-
-  const triggerScenario = (scenario: 'nominal' | 'ddos' | 'failover') => {
-    setActiveScenario(scenario);
-    if (scenario === 'nominal') {
-      setCustomCpuMultiplier(1);
-      setCustomTrafficMultiplier(1);
-      setCustomMemoryLimit(1);
-      setStatus('Scenario updated: Nominal Operations.');
+  const handleScenarioChange = (next: ScenarioMode) => {
+    setScenario(next);
+    if (next === 'nominal') {
       addAlert({
-        title: 'Nominal State Restored',
+        title: 'Nominal baseline restored',
         type: 'success',
-        cause: 'Manual override: System health parameters set to default operator limits.',
-        nextStep: 'Monitor traffic paths on the Network Topology page to verify link balancing.',
-        link: '/topology',
-        linkText: 'Inspect Network Topology'
+        cause: 'Workload multipliers reset to 1.0x across active functions.',
+        nextStep: 'Inspect steady-state throughput on the dual-axis chart.',
       });
-    } else if (scenario === 'ddos') {
-      setStatus('Alert! Simulating DDoS Stress Test...');
+    } else if (next === 'ddos') {
       addAlert({
-        title: 'DDoS Stress Test Initiated',
+        title: 'DDoS stress drill active',
         type: 'error',
-        cause: 'Traffic overload: Inbound ingress bandwidth has spiked past 5.5Gb/s threshold.',
-        nextStep: 'Deploy a new Load Balancer or apply rate-limiting policy parameters in the Control Plane.',
+        cause: `Simulated ingress surge (4.2x) applied to ${functionName}.`,
+        nextStep: 'Verify rate-limiting policies in Operations or scale resources in Provisioning.',
         link: '/operations',
-        linkText: 'Configure Control Plane'
+        linkText: 'Open operations',
       });
-    } else if (scenario === 'failover') {
-      setStatus('Warning! Simulating Core Node Outage Failover...');
+    } else {
       addAlert({
-        title: 'Primary Core Outage Detected',
+        title: 'HA failover drill active',
         type: 'warning',
-        cause: 'Heartbeat failure: Primary VNF firewall-v1 dropped offline (failed health checks).',
-        nextStep: 'Reroute dynamic data plane links through standby node firewall-v2.',
+        cause: `Primary node load drained to standby pair on ${functionName}.`,
+        nextStep: 'Review active topology paths to verify standby promotion.',
         link: '/topology',
-        linkText: 'Re-route Topology Link'
+        linkText: 'Inspect topology',
       });
     }
   };
 
-  const chartJsData = {
-    labels: chartData.map((d) => new Date(d.timestamp).toLocaleTimeString()),
+  const latest = series[series.length - 1];
+
+  const chartData = {
+    labels: series.map((pt) => new Date(pt.timestamp).toLocaleTimeString([], { minute: '2-digit', second: '2-digit' })),
     datasets: [
       {
-        label: 'CPU Usage (%)',
-        data: chartData.map((d) => parseInt(d.cpuUsage || '0')),
-        borderColor: '#8B5CF6',
-        backgroundColor: 'rgba(139, 92, 246, 0.15)',
-        tension: 0.3,
+        label: 'CPU (%)',
+        data: series.map((pt) => pt.cpuPercent),
+        yAxisID: 'y',
+        borderColor: '#3B82F6',
+        backgroundColor: 'rgba(59, 130, 246, 0.12)',
+        borderWidth: 2,
+        tension: 0.25,
         fill: true,
         pointRadius: 0,
+        pointHoverRadius: 4,
       },
       {
-        label: 'Memory Intensity',
-        data: chartData.map((d) => parseFloat(d.memoryUsage || '0') * (d.memoryUsage?.includes('GB') ? 10 : 0.1)),
-        borderColor: '#10B981',
-        backgroundColor: 'rgba(16, 185, 129, 0.05)',
-        tension: 0.3,
+        label: 'Memory (%)',
+        data: series.map((pt) => pt.memoryPercent),
+        yAxisID: 'y',
+        borderColor: '#22C55E',
+        backgroundColor: 'transparent',
+        borderWidth: 1.75,
+        tension: 0.25,
+        fill: false,
         pointRadius: 0,
+        pointHoverRadius: 4,
       },
       {
-        label: 'Traffic Flow',
-        data: chartData.map((d) => parseFloat(d.networkThroughput || '0') * (d.networkThroughput?.includes('Gb') ? 10 : 1)),
-        borderColor: '#06B6D4',
-        backgroundColor: 'rgba(6, 182, 212, 0.05)',
-        tension: 0.3,
+        label: 'Throughput (Mbps)',
+        data: series.map((pt) => pt.throughputMbps),
+        yAxisID: 'y1',
+        borderColor: '#F59E0B',
+        backgroundColor: 'transparent',
+        borderWidth: 1.75,
+        borderDash: [4, 3],
+        tension: 0.25,
+        fill: false,
         pointRadius: 0,
+        pointHoverRadius: 4,
       },
     ],
   };
 
-  const chartJsOptions = {
+  const chartOptions: ChartOptions<'line'> = {
     responsive: true,
     maintainAspectRatio: false,
+    animation: { duration: 220 },
+    interaction: { mode: 'index', intersect: false },
     plugins: {
-      legend: { 
-        position: 'top' as const, 
-        labels: { 
-          color: '#F8FAFC', 
-          boxWidth: 10,
-          padding: 6,
-          font: { family: 'Space Grotesk', size: 9 } 
-        } 
+      legend: {
+        position: 'top',
+        align: 'start',
+        labels: {
+          color: '#9EA6B8',
+          boxWidth: 12,
+          boxHeight: 2,
+          padding: 16,
+          font: { family: 'Geist Mono, monospace', size: 11 },
+        },
       },
-      tooltip: { backgroundColor: 'rgba(3, 7, 18, 0.95)', borderColor: 'rgba(255,255,255,0.08)', borderWidth: 1 },
+      tooltip: {
+        backgroundColor: '#111317',
+        titleColor: '#F2F4F8',
+        bodyColor: '#9EA6B8',
+        borderColor: '#323846',
+        borderWidth: 1,
+        padding: 10,
+      },
     },
     scales: {
-      x: { grid: { color: 'rgba(255, 255, 255, 0.03)' }, ticks: { color: 'rgba(255, 255, 255, 0.3)', font: { size: 9 } } },
-      y: { grid: { color: 'rgba(255, 255, 255, 0.03)' }, ticks: { color: 'rgba(255, 255, 255, 0.3)', font: { size: 9 } } },
+      x: {
+        grid: { color: 'rgba(255, 255, 255, 0.04)' },
+        ticks: { color: '#70798C', maxTicksLimit: 8, font: { family: 'Geist Mono, monospace', size: 11 } },
+      },
+      y: {
+        type: 'linear',
+        position: 'left',
+        min: 0,
+        max: 100,
+        title: {
+          display: true,
+          text: 'Utilization (%)',
+          color: '#70798C',
+          font: { family: 'Geist Mono, monospace', size: 11 },
+        },
+        grid: { color: 'rgba(255, 255, 255, 0.04)' },
+        ticks: { color: '#70798C', font: { family: 'Geist Mono, monospace', size: 11 } },
+      },
+      y1: {
+        type: 'linear',
+        position: 'right',
+        min: 0,
+        title: {
+          display: true,
+          text: 'Throughput (Mbps)',
+          color: '#70798C',
+          font: { family: 'Geist Mono, monospace', size: 11 },
+        },
+        grid: { drawOnChartArea: false },
+        ticks: { color: '#9EA6B8', font: { family: 'Geist Mono, monospace', size: 11 } },
+      },
     },
   };
 
   return (
-    <div className="p-4 sm:p-6 bg-slate-950/60 backdrop-blur-xl rounded-2xl border border-white/5 shadow-2xl flex flex-col min-h-[850px] hover:border-violet-500/30 transition-all duration-300 relative text-left">
-      
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 border-b border-white/5 pb-4 gap-4">
-        <div>
-          <h2 className="text-2xl font-bold font-space-grotesk text-white">
-            {envMode === 'demo' ? 'Simulation Control Panel' : 'Telemetry HUB'}
-          </h2>
-          <p className="text-[10px] text-slate-500 font-mono mt-1">
-            {envMode === 'demo' ? 'MODE: LIVE_SIMULATOR_SANDBOX' : 'MODE: REAL_TIME_INFRASTRUCTURE_STREAM'}
-          </p>
-        </div>
-        <div className="flex gap-4 items-center w-full sm:w-auto">
+    <div className="space-y-6 text-left">
+      {/* Top Toolbar */}
+      <div className="ops-panel p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="telemetry-vnf-select" className="text-xs font-medium text-[var(--text-secondary)]">
+            Target VNF
+          </label>
           <select
+            id="telemetry-vnf-select"
             value={functionName}
             onChange={(e) => setFunctionName(e.target.value)}
-            className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 text-xs font-bold text-slate-200 outline-none hover:bg-slate-800 cursor-pointer transition-all uppercase font-space-grotesk"
+            className="ops-input py-1.5 text-sm font-medium cursor-pointer"
           >
-            {Object.keys(VNF_PROFILES).map(name => <option key={name} value={name}>{name}</option>)}
+            {selectableNames.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
           </select>
+        </div>
+
+        {/* Scenario Switcher */}
+        <div role="group" aria-label="Stress test scenarios" className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => handleScenarioChange('nominal')}
+            className={`btn-press px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
+              scenario === 'nominal'
+                ? 'bg-[var(--status-ok)]/10 border-[var(--status-ok)]/40 text-[var(--status-ok)]'
+                : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Nominal</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleScenarioChange('ddos')}
+            className={`btn-press px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
+              scenario === 'ddos'
+                ? 'bg-[var(--status-danger)]/10 border-[var(--status-danger)]/40 text-[var(--status-danger)]'
+                : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>DDoS Stress</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleScenarioChange('failover')}
+            className={`btn-press px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border cursor-pointer ${
+              scenario === 'failover'
+                ? 'bg-[var(--status-warn)]/10 border-[var(--status-warn)]/40 text-[var(--status-warn)]'
+                : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Failover Drill</span>
+          </button>
         </div>
       </div>
 
-      {/* ── TOP: Interactive Simulation Scenarios (Demo mode) ──────────────── */}
-      {envMode === 'demo' && (
-        <div className="mb-6 grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-white/5 pb-6">
-          <button
-            onClick={() => triggerScenario('nominal')}
-            className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
-              activeScenario === 'nominal' ? 'bg-violet-600/10 border-violet-500/40 text-violet-300' : 'bg-slate-900/50 border-white/5 text-slate-400 hover:bg-slate-850'
-            }`}
-          >
-            <span className="text-md block mb-1">🟢 Nominal State</span>
-            <span className="text-[9px] font-mono block">Standard network flows and baseline resource workloads.</span>
-          </button>
-          <button
-            onClick={() => triggerScenario('ddos')}
-            className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
-              activeScenario === 'ddos' ? 'bg-red-600/10 border-red-500/40 text-red-300' : 'bg-slate-900/50 border-white/5 text-slate-400 hover:bg-slate-850'
-            }`}
-          >
-            <span className="text-md block mb-1">🔥 DDoS Stress Test</span>
-            <span className="text-[9px] font-mono block">Inbound traffic spikes to 5x, throttling CPU and triggering alert logs.</span>
-          </button>
-          <button
-            onClick={() => triggerScenario('failover')}
-            className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
-              activeScenario === 'failover' ? 'bg-amber-600/10 border-amber-500/40 text-amber-300' : 'bg-slate-900/50 border-white/5 text-slate-400 hover:bg-slate-850'
-            }`}
-          >
-            <span className="text-md block mb-1">⚠️ Failover Recovery</span>
-            <span className="text-[9px] font-mono block">Simulate primary core node outage and check standby failover.</span>
-          </button>
-        </div>
-      )}
-
-      {/* Main Body */}
-      <div className="flex-grow grid grid-cols-1 lg:grid-cols-12 gap-8 overflow-hidden">
-        
-        {/* Left Column: Metrics & Sliders */}
-        <div className="lg:col-span-4 flex flex-col gap-6">
-          
-          {/* Quick Metrics */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="p-4 border border-white/5 bg-violet-500/5 rounded-2xl">
-              <p className="text-[9px] text-violet-400 font-mono uppercase mb-1">CPU_LOAD</p>
-              <p className="text-2xl font-bold font-space-grotesk text-white">{chartData[chartData.length - 1]?.cpuUsage}</p>
+      {/* Main Split: Left Metrics + Controls, Right Dual-Axis Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-4 space-y-5">
+          {/* Live Numeric Readouts */}
+          <div className="grid grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-3">
+            <div className="ops-panel p-4">
+              <span className="text-xs text-[var(--text-muted)] block">CPU</span>
+              <span className="text-xl font-semibold tabular-nums text-[var(--text-primary)] mt-1 block">
+                {latest ? `${latest.cpuPercent}%` : '--'}
+              </span>
             </div>
-            <div className="p-4 border border-white/5 bg-emerald-500/5 rounded-2xl">
-              <p className="text-[9px] text-emerald-400 font-mono uppercase mb-1">MEM_ALLOC</p>
-              <p className="text-2xl font-bold font-space-grotesk text-white">{chartData[chartData.length - 1]?.memoryUsage}</p>
+            <div className="ops-panel p-4">
+              <span className="text-xs text-[var(--text-muted)] block">Memory</span>
+              <span className="text-xl font-semibold tabular-nums text-[var(--text-primary)] mt-1 block">
+                {latest ? `${latest.memoryPercent}%` : '--'}
+              </span>
+            </div>
+            <div className="ops-panel p-4">
+              <span className="text-xs text-[var(--text-muted)] block">Throughput</span>
+              <span className="text-xl font-semibold tabular-nums text-[var(--text-primary)] mt-1 block">
+                {latest ? formatThroughput(latest.throughputMbps) : '--'}
+              </span>
             </div>
           </div>
 
-          {/* Interactive Workload Sliders (Demo Mode) */}
-          {envMode === 'demo' && activeScenario === 'nominal' && (
-            <div className="p-5 border border-white/5 bg-slate-900/30 rounded-2xl space-y-4">
-              <h4 className="text-[9px] font-bold text-slate-400 uppercase font-mono tracking-widest border-b border-white/5 pb-2">Manual Workload Injection</h4>
-              
-              <div className="space-y-1">
-                <div className="flex justify-between text-[9px] font-mono text-slate-500">
-                  <span>TRAFFIC INFLOW</span>
-                  <span>{customTrafficMultiplier.toFixed(1)}x</span>
+          {/* Workload Multipliers (Sandbox Nominal Mode) */}
+          {envMode === 'demo' && scenario === 'nominal' && (
+            <div className="ops-panel p-5 space-y-4">
+              <div className="pb-2.5 border-b border-[var(--border-subtle)]">
+                <h3 className="text-sm font-medium text-[var(--text-primary)]">Workload injection</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Scales incoming samples smoothly without clearing history.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-mono tabular-nums">
+                  <label htmlFor="slider-traffic" className="text-[var(--text-secondary)]">
+                    Traffic multiplier
+                  </label>
+                  <span className="text-[var(--text-primary)]">{trafficMultiplier.toFixed(1)}x</span>
                 </div>
                 <input
-                  type="range" min="1" max="10" step="0.5"
-                  className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-500"
-                  value={customTrafficMultiplier}
-                  onChange={(e) => setCustomTrafficMultiplier(parseFloat(e.target.value))}
+                  id="slider-traffic"
+                  type="range"
+                  min="0.5"
+                  max="5"
+                  step="0.5"
+                  value={trafficMultiplier}
+                  onChange={(e) => setMultipliers({ traffic: parseFloat(e.target.value) })}
+                  className="w-full accent-[var(--brand-accent)] cursor-pointer"
                 />
               </div>
 
-              <div className="space-y-1">
-                <div className="flex justify-between text-[9px] font-mono text-slate-500">
-                  <span>CPU WORKLOAD</span>
-                  <span>{customCpuMultiplier.toFixed(1)}x</span>
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-mono tabular-nums">
+                  <label htmlFor="slider-cpu" className="text-[var(--text-secondary)]">
+                    CPU workload
+                  </label>
+                  <span className="text-[var(--text-primary)]">{cpuMultiplier.toFixed(1)}x</span>
                 </div>
                 <input
-                  type="range" min="1" max="3" step="0.1"
-                  className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-violet-500"
-                  value={customCpuMultiplier}
-                  onChange={(e) => setCustomCpuMultiplier(parseFloat(e.target.value))}
+                  id="slider-cpu"
+                  type="range"
+                  min="0.5"
+                  max="2.5"
+                  step="0.1"
+                  value={cpuMultiplier}
+                  onChange={(e) => setMultipliers({ cpu: parseFloat(e.target.value) })}
+                  className="w-full accent-[var(--brand-accent)] cursor-pointer"
                 />
               </div>
 
-              <div className="space-y-1">
-                <div className="flex justify-between text-[9px] font-mono text-slate-500">
-                  <span>MEMORY PRESSURE</span>
-                  <span>{customMemoryLimit.toFixed(1)}x</span>
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-mono tabular-nums">
+                  <label htmlFor="slider-mem" className="text-[var(--text-secondary)]">
+                    Memory pressure
+                  </label>
+                  <span className="text-[var(--text-primary)]">{memoryMultiplier.toFixed(1)}x</span>
                 </div>
                 <input
-                  type="range" min="1" max="2" step="0.1"
-                  className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-emerald-500"
-                  value={customMemoryLimit}
-                  onChange={(e) => setCustomMemoryLimit(parseFloat(e.target.value))}
+                  id="slider-mem"
+                  type="range"
+                  min="0.5"
+                  max="2"
+                  step="0.1"
+                  value={memoryMultiplier}
+                  onChange={(e) => setMultipliers({ memory: parseFloat(e.target.value) })}
+                  className="w-full accent-[var(--brand-accent)] cursor-pointer"
                 />
               </div>
             </div>
           )}
 
-          {/* Tactical Logs */}
-          <div className="flex-grow flex flex-col bg-slate-950/80 rounded-2xl border border-white/5 overflow-hidden">
-            <div className="bg-slate-900/60 p-3 px-4 flex justify-between items-center border-b border-white/5">
-              <span className="text-[10px] font-bold text-slate-400 font-mono">tactical_events.log</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse"></span>
+          {/* Unified Event Stream */}
+          <div className="ops-panel overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-between">
+              <h3 className="text-xs font-mono font-medium text-[var(--text-primary)]">telemetry_events.log</h3>
+              <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">{eventLogs.length}</span>
             </div>
-            <div className="flex-grow p-4 font-mono text-[10px] space-y-2.5 overflow-y-auto max-h-[220px] custom-scrollbar">
-              {tacticalLogs.map((log, i) => (
-                <div key={i} className={`animate-fade-in ${log.includes('[ALERT]') ? 'text-red-400 font-bold' : log.includes('[WARN]') ? 'text-amber-400' : log.includes('[OK]') ? 'text-green-400/80' : 'text-slate-500'}`}>
-                  {log}
+            <div className="p-4 font-mono text-xs space-y-2.5 max-h-[240px] overflow-y-auto ops-scroll">
+              {eventLogs.slice(0, 12).map((entry) => (
+                <div key={entry.id} className="leading-relaxed">
+                  <span
+                    className={`font-semibold mr-2 ${
+                      entry.level === 'ALERT'
+                        ? 'text-[var(--status-danger)]'
+                        : entry.level === 'WARN'
+                          ? 'text-[var(--status-warn)]'
+                          : entry.level === 'OK'
+                            ? 'text-[var(--status-ok)]'
+                            : 'text-[var(--brand-accent)]'
+                    }`}
+                  >
+                    [{entry.level}]
+                  </span>
+                  <span className="text-[var(--text-secondary)]">{entry.message}</span>
                 </div>
               ))}
             </div>
           </div>
-
-          {status && <div className="text-[9px] text-violet-400 font-mono animate-pulse uppercase tracking-widest">{status}</div>}
         </div>
 
-        {/* Right Column: High Res Chart */}
-        <div className="lg:col-span-8 bg-slate-900/10 rounded-2xl border border-white/5 p-3 sm:p-6 relative flex flex-col justify-between">
-          <div className="absolute top-4 right-6 text-[8px] text-slate-500 font-mono">
-            REFRESH_RATE: 4000MS // ENCRYPTION: SECURE
+        {/* Right Dual-Axis Chart Panel */}
+        <div className="lg:col-span-8 ops-panel p-5 flex flex-col justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+            <div>
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">{functionName} Live Stream</h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Left axis: CPU & Memory (%). Right axis: Network throughput normalized to Mbps.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+              {envMode === 'demo' ? 'Sandbox stream' : 'REST polling'} · 3s interval
+            </span>
           </div>
-          <div className="flex-grow h-full min-h-[350px]">
-            <Line data={chartJsData} options={chartJsOptions} />
+
+          <div className="h-[380px] sm:h-[420px] w-full">
+            <Line data={chartData} options={chartOptions} />
           </div>
-          <div className="mt-4 flex justify-between items-center text-[9px] text-slate-500 font-mono uppercase border-t border-white/5 pt-4">
-            <span>Historical_Buffer: 2hrs</span>
-            <span>X-Axis: Real_Time_Standard</span>
-            <span>Y-Axis: Relative_Intensity [0-100]</span>
+
+          <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap justify-between gap-3 text-xs font-mono text-[var(--text-muted)] tabular-nums">
+            <span>Rolling window: {SAMPLE_WINDOW} samples (~60s)</span>
+            <span>Scenario: {scenario}</span>
           </div>
         </div>
       </div>

@@ -1,146 +1,216 @@
 import React, { useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { useEnvironment } from '../context/EnvironmentContext';
+import { useOrchestration } from '../context/OrchestrationContext';
 import { fetchAPI } from '../utils/api';
+
+const IP_CIDR_REGEX =
+  /^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])(\/([0-9]|[1-2][0-9]|3[0-2]))?$/;
 
 const DataPlane: React.FC = () => {
   const { envMode } = useEnvironment();
+  const { flowRules, addFlowRule, removeFlowRule, clearFlowRules } = useOrchestration();
+
   const [source, setSource] = useState('10.0.0.5/32');
   const [destination, setDestination] = useState('172.16.20.100');
+  const [protocol, setProtocol] = useState<'TCP' | 'UDP' | 'ICMP'>('TCP');
+  const [port, setPort] = useState('443');
   const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const initialRules = [
-    { id: 'rte-44', src: '192.168.1.0/24', dest: 'VPN-GW-01', proto: 'TCP', port: 443, metrics: '150Mb/s' },
-    { id: 'rte-12', src: 'Internal-Workload-B', dest: 'Storage-Primary', proto: 'RDMA', port: 1002, metrics: '12Gb/s' },
-    { id: 'rte-89', src: 'any', dest: 'Internet-Egress', proto: 'UDP', port: 53, metrics: '1.2Mb/s' }
-  ];
+  const handleRouteTraffic = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setStatus('');
 
-  const handleRouteTraffic = async () => {
+    if (!IP_CIDR_REGEX.test(source.trim()) || !IP_CIDR_REGEX.test(destination.trim())) {
+      setError('Source and destination must be valid IPv4 addresses or CIDR blocks (e.g. 10.0.0.0/24).');
+      return;
+    }
+
     setLoading(true);
-    setStatus('Establishing SDN flow-bridge...');
     try {
-      const data = await fetchAPI('/api/data-plane/route', {
+      const data = await fetchAPI<{ message?: string }>('/api/data-plane/route', {
         method: 'POST',
-        body: JSON.stringify({ source, destination }),
+        body: JSON.stringify({ source: source.trim(), destination: destination.trim() }),
       });
-      setStatus(`Injected flow-rule. Output: ${data.message || 'Success'}`);
-    } catch (err: any) {
-      setStatus(`Flow injection failed: ${err.message}`);
+      addFlowRule(source.trim(), destination.trim(), protocol, port || 'any');
+      setStatus(data.message || 'SDN flow rule installed.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Flow installation failed.');
     } finally {
       setLoading(false);
     }
   };
 
   const handleClearTrafficRules = async () => {
+    setError('');
+    setStatus('');
     setLoading(true);
-    setStatus('Flushing silicon-level flow tables...');
     try {
-      const data = await fetchAPI('/api/data-plane/clear', {
+      const data = await fetchAPI<{ message?: string }>('/api/data-plane/clear', {
         method: 'POST',
       });
-      setStatus(`All dynamic flow rules purged. Output: ${data.message || 'Success'}`);
-    } catch (err: any) {
-      setStatus(`Purge failed: ${err.message}`);
+      clearFlowRules();
+      setStatus(data.message || 'Dynamic flow rules flushed.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to flush flow table.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center border-b border-white/5 pb-4">
+    <div className="ops-panel p-6 space-y-6 text-left">
+      <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h3 className="text-xl font-bold font-space-grotesk text-white">
-            {envMode === 'demo' ? 'Data Plane Simulation' : 'Data Plane Orchestrator'}
-          </h3>
-          <p className="text-[10px] text-slate-500 font-mono tracking-wider uppercase mt-1">L2_DATA_PLANE_FLOWS</p>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Data Plane Flow-Bridge</h2>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            Install and flush validated IPv4/CIDR forwarding rules across switch tables.
+          </p>
         </div>
+        <span className="text-xs font-mono px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+          {envMode === 'demo' ? 'Sandbox' : 'Live Netfilter'}
+        </span>
       </div>
 
-      <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Controls */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="space-y-4">
-            <div className="space-y-1 text-left">
-              <label className="text-[9px] text-slate-400 uppercase font-bold ml-1 font-mono">FLOW_ORIGIN_IP</label>
-              <input
-                type="text"
-                placeholder="e.g. 10.0.0.1/24"
-                className="premium-input w-full font-mono text-sm"
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-              />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <form onSubmit={handleRouteTraffic} className="lg:col-span-5 space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="dp-src" className="block text-xs font-medium text-[var(--text-secondary)]">
+              Source IP / CIDR
+            </label>
+            <input
+              id="dp-src"
+              type="text"
+              placeholder="10.0.0.0/24"
+              className="ops-input w-full font-mono"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              disabled={loading}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="dp-dst" className="block text-xs font-medium text-[var(--text-secondary)]">
+              Destination IP / CIDR
+            </label>
+            <input
+              id="dp-dst"
+              type="text"
+              placeholder="172.16.20.100"
+              className="ops-input w-full font-mono"
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              disabled={loading}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label htmlFor="dp-proto" className="block text-xs font-medium text-[var(--text-secondary)]">
+                Protocol
+              </label>
+              <select
+                id="dp-proto"
+                value={protocol}
+                onChange={(e) => setProtocol(e.target.value as 'TCP' | 'UDP' | 'ICMP')}
+                className="ops-input w-full cursor-pointer"
+                disabled={loading}
+              >
+                <option value="TCP">TCP</option>
+                <option value="UDP">UDP</option>
+                <option value="ICMP">ICMP</option>
+              </select>
             </div>
-            <div className="space-y-1 text-left">
-              <label className="text-[9px] text-slate-400 uppercase font-bold ml-1 font-mono">GATEWAY_TARGET</label>
+            <div className="space-y-1.5">
+              <label htmlFor="dp-port" className="block text-xs font-medium text-[var(--text-secondary)]">
+                Port
+              </label>
               <input
-                type="text"
-                placeholder="e.g. 172.16.0.42"
-                className="premium-input w-full font-mono text-sm"
-                value={destination}
-                onChange={(e) => setDestination(e.target.value)}
+                id="dp-port"
+                type="number"
+                min={1}
+                max={65535}
+                className="ops-input w-full font-mono tabular-nums"
+                value={port}
+                onChange={(e) => setPort(e.target.value)}
+                disabled={loading}
               />
             </div>
           </div>
 
-          <div className="flex flex-col gap-4 pt-2">
+          {error && (
+            <p role="alert" className="text-xs text-[var(--status-danger)]">
+              {error}
+            </p>
+          )}
+          {status && (
+            <p role="status" className="text-xs font-mono text-[var(--status-ok)]">
+              {status}
+            </p>
+          )}
+
+          <div className="space-y-2.5 pt-1">
             <button
-              onClick={handleRouteTraffic}
+              type="submit"
               disabled={loading}
-              className="w-full py-4 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-bold transition-all uppercase tracking-wider text-xs shadow-lg shadow-violet-600/20 active:scale-95"
+              className="btn-press w-full py-2.5 rounded-md bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:bg-white text-sm font-medium disabled:opacity-50 cursor-pointer"
             >
-              {loading ? 'Establishing...' : 'Commit Flow-Bridge'}
+              {loading ? 'Installing rule...' : 'Install flow rule'}
             </button>
             <button
+              type="button"
               onClick={handleClearTrafficRules}
-              disabled={loading}
-              className="border border-red-500/20 text-red-400 py-4 rounded-2xl font-bold hover:bg-red-600/10 transition-all uppercase text-xs tracking-wider bg-slate-900/50"
+              disabled={loading || flowRules.length === 0}
+              className="btn-press w-full py-2.5 rounded-md bg-[var(--status-danger)]/10 hover:bg-[var(--status-danger)]/20 border border-[var(--status-danger)]/35 text-[var(--status-danger)] text-sm font-medium disabled:opacity-40 cursor-pointer"
             >
-              {loading ? 'Purging...' : 'Flush Dynamic Rules'}
+              Flush all dynamic rules
             </button>
           </div>
-        </div>
+        </form>
 
-        {/* Existing Routes Table */}
-        <div className="lg:col-span-7 flex flex-col gap-4">
-          <div className="p-6 bg-slate-950/60 border border-white/5 rounded-2xl h-full flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-center mb-6">
-                <h4 className="text-[9px] font-bold text-slate-400 uppercase font-mono tracking-widest text-left">
-                  Active_Flow_Matrix
-                </h4>
-                <span className="text-[9px] text-slate-500 font-mono">COUNT: 3</span>
-              </div>
-
-              <div className="space-y-3">
-                {initialRules.map((rule, i) => (
-                  <div 
-                    key={i} 
-                    className="bg-slate-900/40 p-4 rounded-2xl border border-white/5 flex justify-between items-center hover:border-violet-500/30 transition-all duration-300 group"
-                  >
-                    <div className="flex flex-col text-left">
-                      <span className="text-[10px] text-slate-400 font-mono uppercase">{rule.src} → {rule.dest}</span>
-                      <span className="text-[8px] text-violet-400 font-mono font-bold">{rule.proto} // PORT:{rule.port}</span>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-xs font-bold font-mono text-cyan-400 group-hover:text-violet-400 transition-colors">
-                        {rule.metrics}
-                      </span>
-                      <div className="text-[8px] text-slate-500 uppercase">RuleID: {rule.id}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-6 font-mono text-[9px] bg-slate-950/80 p-4 rounded-2xl border border-white/5 text-slate-500 text-left animate-fade-in min-h-[60px]">
-              {status ? (
-                <p className="text-violet-400/90">⚡ STATUS: {status}</p>
-              ) : (
-                <p>AWAITING_ORCHESTRATION_INPUT...</p>
-              )}
-            </div>
+        <div className="lg:col-span-7 ops-panel-elevated p-5 space-y-4">
+          <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-subtle)]">
+            <h3 className="text-xs font-mono font-medium text-[var(--text-secondary)]">Active forwarding matrix</h3>
+            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">{flowRules.length} rule(s)</span>
           </div>
+
+          {flowRules.length === 0 ? (
+            <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+              Forwarding table is empty. Add a source/destination IPv4 rule on the left.
+            </div>
+          ) : (
+            <div className="space-y-2.5 max-h-[320px] overflow-y-auto ops-scroll">
+              {flowRules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-md px-4 py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 font-mono">
+                    <p className="text-xs text-[var(--text-primary)] truncate">
+                      {rule.source} → {rule.destination}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
+                      {rule.protocol} · port {rule.port} · {rule.id}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-xs font-mono text-[var(--brand-accent)] tabular-nums">{rule.throughput}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeFlowRule(rule.id)}
+                      aria-label={`Delete flow rule ${rule.id}`}
+                      className="p-1.5 text-[var(--text-muted)] hover:text-[var(--status-danger)] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -10,13 +10,9 @@ describe('Protected API Routes Integration Tests', () => {
     // Register and login a user to get an auth token for all tests
     __resetUsers(); // Ensure a clean state for user registration
 
-    await request(app)
-      .post('/auth/register')
-      .send({ username: 'apitestuser', password: 'password123' });
+    await request(app).post('/auth/register').send({ username: 'apitestuser', password: 'password123' });
 
-    const loginRes = await request(app)
-      .post('/auth/login')
-      .send({ username: 'apitestuser', password: 'password123' });
+    const loginRes = await request(app).post('/auth/login').send({ username: 'apitestuser', password: 'password123' });
 
     authToken = loginRes.body.token;
   });

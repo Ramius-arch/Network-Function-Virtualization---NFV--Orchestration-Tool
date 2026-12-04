@@ -1,162 +1,189 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
+import { ArrowLeft, Eye, EyeOff, Network, Play } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { buildApiUrl } from '../utils/api';
 
 interface LoginProps {
   onLoginSuccess: (token: string) => void;
+  onNavigateRegister?: () => void;
+  onNavigateHome?: () => void;
 }
 
-const generateMockJWT = (username: string): string => {
-  const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = btoa(JSON.stringify({ id: 'guest', username, exp: Math.floor(Date.now() / 1000) + 3600 }));
-  return `${header}.${payload}.mock_signature`;
-};
-
-const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
+const Login: React.FC<LoginProps> = ({ onLoginSuccess, onNavigateRegister, onNavigateHome }) => {
+  const { loginAsGuest } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!username.trim() || !password) {
+      setError('Enter both username and password.');
+      return;
+    }
+
     setLoading(true);
     setError('');
 
-    let response;
-    let data;
-    let apiFailed = false;
-
     try {
-      response = await fetch('/api/auth/login', {
+      const response = await fetch(buildApiUrl('/api/auth/login'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username: username.trim(), password }),
       });
 
-      if (response.status === 404 || response.status === 502 || response.status === 503 || response.status === 504) {
-        apiFailed = true;
-      } else {
-        data = await response.json();
-        if (response.ok) {
-          onLoginSuccess(data.token);
-          setLoading(false);
-          return;
-        } else {
-          setError(data.message || 'Login failed');
-          setLoading(false);
-          return;
-        }
-      }
-    } catch (err: unknown) {
-      apiFailed = true;
-    }
+      const data = (await response.json().catch(() => ({}))) as { token?: string; message?: string };
 
-    if (apiFailed) {
-      console.warn('API unreachable or offline. Falling back to browser-local login for showcase.');
-      try {
-        const users = JSON.parse(localStorage.getItem('atomic_mock_users') || '{}');
-        if (users[username] && users[username] === password) {
-          const mockToken = generateMockJWT(username);
-          onLoginSuccess(mockToken);
-        } else {
-          setError('Invalid credentials (local fallback) or user not registered locally');
-        }
-      } catch (err) {
-        setError('Error reading local storage auth database');
-      } finally {
-        setLoading(false);
+      if (response.ok && data.token) {
+        onLoginSuccess(data.token);
+        return;
       }
+
+      if (response.status >= 500 || response.status === 404) {
+        setError('Backend authentication gateway is offline. Use Instant Sandbox Access to explore locally.');
+      } else {
+        setError(data.message || 'Invalid credentials.');
+      }
+    } catch {
+      setError('Cannot reach the authentication server. Use Instant Sandbox Access to explore locally.');
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleGuestLogin = () => {
-    setLoading(true);
-    const mockToken = generateMockJWT('guest_user');
-    
-    console.log('Logging in as guest user for showcase.');
-    
-    setTimeout(() => {
-      onLoginSuccess(mockToken);
-      setLoading(false);
-    }, 800);
+    loginAsGuest();
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-[#030712] text-white font-space-grotesk relative overflow-hidden px-4">
-      {/* Background radial gradient spotlight */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-violet-600/5 rounded-full blur-[120px] pointer-events-none z-0"></div>
+    <div className="min-h-[100dvh] bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-center items-center px-4 py-10">
+      <div className="w-full max-w-md space-y-6">
+        {onNavigateHome && (
+          <button
+            type="button"
+            onClick={onNavigateHome}
+            className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+            <span>Back to overview</span>
+          </button>
+        )}
 
-      <div className="p-8 bg-slate-950/60 border border-white/5 rounded-3xl w-full max-w-md backdrop-blur-xl shadow-2xl relative z-10 text-left">
-        <div className="text-center mb-8">
-          <span className="text-[9px] font-bold font-mono text-violet-500 uppercase tracking-[0.4em] block mb-2">NFV Orchestration Gateway</span>
-          <h2 className="text-3xl font-bold text-white tracking-tight">Operator Login</h2>
-        </div>
-
-        <form onSubmit={handleLogin} className="space-y-6">
+        <div className="ops-panel p-7 sm:p-8 text-left space-y-6">
           <div className="space-y-2">
-            <label className="block text-slate-400 text-xs font-bold font-mono uppercase tracking-wider" htmlFor="username">
-              Username
-            </label>
-            <input
-              type="text"
-              id="username"
-              className="premium-input w-full font-mono text-sm"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              disabled={loading}
-              placeholder="operator_name"
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-slate-400 text-xs font-bold font-mono uppercase tracking-wider" htmlFor="password">
-              Password
-            </label>
-            <input
-              type="password"
-              id="password"
-              className="premium-input w-full font-mono text-sm"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={loading}
-              placeholder="••••••••"
-              required
-            />
-          </div>
-
-          {error && (
-            <p className="text-red-400 text-xs font-mono bg-red-500/5 border border-red-500/10 p-3 rounded-xl">
-              ✕ {error}
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-[var(--brand-accent)]">
+                <Network className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+              <span className="text-sm font-semibold text-[var(--text-primary)]">Atomic NFV</span>
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] pt-1">Operator sign in</h1>
+            <p className="text-sm text-[var(--text-secondary)]">
+              Authenticate against your control plane gateway, or launch the browser sandbox.
             </p>
-          )}
+          </div>
 
-          <div className="flex flex-col gap-4 pt-2">
+          <form onSubmit={handleLogin} className="space-y-4" noValidate>
+            <div className="space-y-1.5">
+              <label htmlFor="username" className="block text-sm font-medium text-[var(--text-secondary)]">
+                Username
+              </label>
+              <input
+                type="text"
+                id="username"
+                name="username"
+                autoComplete="username"
+                className="ops-input w-full"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={loading}
+                placeholder="operator"
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="password" className="block text-sm font-medium text-[var(--text-secondary)]">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  id="password"
+                  name="password"
+                  autoComplete="current-password"
+                  className="ops-input w-full pr-10"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={loading}
+                  placeholder="Enter password"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="text-sm text-[var(--status-danger)] bg-[var(--status-danger)]/10 border border-[var(--status-danger)]/30 px-3.5 py-2.5 rounded-md"
+              >
+                {error}
+              </div>
+            )}
+
             <button
               type="submit"
-              className="w-full py-4 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-bold transition-all uppercase tracking-wider text-xs shadow-lg shadow-violet-600/20 active:scale-95 disabled:opacity-50"
               disabled={loading}
+              className="btn-press w-full py-2.5 rounded-md bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:bg-white text-sm font-medium disabled:opacity-50 cursor-pointer"
             >
-              {loading ? 'Authenticating...' : 'Sign In'}
+              {loading ? 'Signing in...' : 'Sign in'}
             </button>
-            
-            <div className="flex items-center my-1">
-              <div className="flex-grow border-t border-white/5"></div>
-              <span className="mx-4 text-[9px] text-slate-600 font-mono tracking-widest uppercase">OR</span>
-              <div className="flex-grow border-t border-white/5"></div>
+          </form>
+
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-[var(--border-subtle)]" />
             </div>
-            
-            <button
-              type="button"
-              onClick={handleGuestLogin}
-              className="w-full border border-white/10 hover:border-violet-500/30 text-white py-4 rounded-2xl font-bold transition-all uppercase text-xs tracking-widest bg-slate-900/50 hover:bg-violet-600/10 disabled:opacity-50"
-              disabled={loading}
-            >
-              Explore as Guest (Demo)
-            </button>
+            <div className="relative flex justify-center text-xs">
+              <span className="bg-[var(--bg-surface)] px-2.5 text-[var(--text-muted)]">or evaluate without setup</span>
+            </div>
           </div>
-        </form>
+
+          <button
+            type="button"
+            onClick={handleGuestLogin}
+            disabled={loading}
+            className="btn-press w-full py-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--border-subtle)] border border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" strokeWidth={1.75} />
+            <span>Launch Sandbox (Guest)</span>
+          </button>
+
+          {onNavigateRegister && (
+            <p className="text-center text-sm text-[var(--text-secondary)] pt-1">
+              Need an operator account?{' '}
+              <button
+                type="button"
+                onClick={onNavigateRegister}
+                className="text-[var(--brand-accent)] hover:underline font-medium cursor-pointer"
+              >
+                Create account
+              </button>
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

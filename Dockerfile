@@ -1,22 +1,22 @@
-# Backend Dockerfile
-FROM node:22-alpine AS backend
-WORKDIR /app
+# Stage 1: Build Backend
+FROM node:22-alpine AS backend-builder
+WORKDIR /app/backend
 COPY Backend/package.json ./
-RUN npm install --production
+RUN npm install
 COPY Backend/ .
 RUN npm run build
-CMD ["node", "dist/index.js"]
 
-# Frontend Dockerfile
-FROM node:22-alpine AS frontend
-WORKDIR /app
+# Stage 2: Build Frontend
+FROM node:22-alpine AS frontend-builder
+WORKDIR /app/frontend
 COPY Frontend/package.json ./
 RUN npm install
 COPY Frontend/ .
 RUN npm run build
 
-# Final Image
-FROM nginx:alpine
-COPY --from=frontend /app/dist /usr/share/nginx/html
+# Stage 3: Production Frontend Static Server
+FROM nginx:alpine AS frontend
+COPY --from=frontend-builder /app/frontend/dist /usr/share/nginx/html
+RUN printf 'server {\n  listen 80;\n  root /usr/share/nginx/html;\n  index index.html;\n  location / {\n    try_files $uri $uri/ /index.html;\n  }\n}\n' > /etc/nginx/conf.d/default.conf
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

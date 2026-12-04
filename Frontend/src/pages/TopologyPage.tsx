@@ -1,38 +1,51 @@
 import React from 'react';
 import NetworkTopology from '../components/NetworkTopology';
+import { useOrchestration } from '../context/OrchestrationContext';
 
 const TopologyPage: React.FC = () => {
-    return (
-        <div className="h-full flex flex-col gap-10 animate-fade-in py-12 px-6 max-w-7xl mx-auto">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end border-b border-white/5 pb-8 gap-4">
-                <div className="text-left">
-                    <h1 className="text-4xl font-bold text-white font-space-grotesk tracking-tight">Network Topology</h1>
-                    <p className="text-xs text-slate-500 font-mono mt-2 tracking-wider">REAL-TIME INFRASTRUCTURE VISUALIZATION HUB</p>
-                </div>
-                <div className="px-5 py-2 bg-violet-500/5 border border-violet-500/20 rounded-full text-[9px] text-violet-400 font-bold font-mono tracking-widest animate-pulse">
-                    LIVE_FEED_ACTIVE
-                </div>
-            </div>
+  const { vnfs, links, activeVnfCount, faultedCount, avgLatencyMs } = useOrchestration();
 
-            <div className="flex-grow border border-white/5 rounded-2xl overflow-hidden shadow-2xl bg-slate-950/40 backdrop-blur-md relative min-h-[70vh]">
-                <NetworkTopology />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {[
-                    { label: 'Active Nodes', value: '12', status: 'Healthy' },
-                    { label: 'Edge Links', value: '45', status: 'Stable' },
-                    { label: 'Cross-Domain Latency', value: '8ms', status: 'Optimal' }
-                ].map((stat, i) => (
-                    <div key={i} className="p-5 border border-white/5 rounded-2xl bg-slate-950/60 backdrop-blur-sm text-left">
-                        <p className="text-[10px] text-slate-500 font-mono uppercase mb-1">{stat.label}</p>
-                        <p className="text-2xl font-bold text-white font-space-grotesk">{stat.value}</p>
-                        <p className="text-[10px] text-green-500/80 font-bold mt-1">Status: {stat.status}</p>
-                    </div>
-                ))}
-            </div>
+  return (
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-8 space-y-6 text-left">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[var(--border-subtle)]">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+            Network Topology
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)] mt-1">
+            Interactive VNF service chain graph with live fault injection and node lifecycle controls.
+          </p>
         </div>
-    );
+
+        <div className="flex items-center gap-5 text-xs font-mono tabular-nums">
+          <div>
+            <span className="text-[var(--text-muted)] block">Active / Total</span>
+            <span className="text-sm font-semibold text-[var(--text-primary)]">
+              {activeVnfCount} / {vnfs.length}
+            </span>
+          </div>
+          <div className="h-7 w-px bg-[var(--border-subtle)]" />
+          <div>
+            <span className="text-[var(--text-muted)] block">Edge Links</span>
+            <span className="text-sm font-semibold text-[var(--text-primary)]">{links.length}</span>
+          </div>
+          <div className="h-7 w-px bg-[var(--border-subtle)]" />
+          <div>
+            <span className="text-[var(--text-muted)] block">Latency</span>
+            <span
+              className={`text-sm font-semibold ${
+                faultedCount > 0 ? 'text-[var(--status-warn)]' : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {avgLatencyMs} ms
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <NetworkTopology />
+    </div>
+  );
 };
 
 export default TopologyPage;

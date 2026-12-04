@@ -5,7 +5,7 @@ export const deployRedundantInstance = async (functionName: string, image: strin
     const provider = VIMFactory.getProvider();
     const status = await provider.deployVNF(`${functionName}-redundant`, image, {
       cpu: '2 Cores',
-      memory: '4GB'
+      memory: '4GB',
     });
     return status;
   } catch (err: unknown) {
@@ -25,7 +25,7 @@ export const failoverToRedundantInstance = async (functionName: string) => {
     return {
       message: `Failover to redundant node ${functionName}-redundant successful.`,
       status: 'active',
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     };
   } catch (err: unknown) {
     const error = err as Error;
@@ -38,6 +38,6 @@ export const loadBalanceInstances = async (instances: string[]) => {
   console.log(`[Redundancy] Balancing traffic across nodes: ${instances.join(', ')}`);
   return {
     message: `Load balancing initialized across: ${instances.join(', ')}`,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
 };

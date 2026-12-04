@@ -11,7 +11,7 @@ export const deployVirtualFunction = async (functionName: string, image: string)
     const provider = VIMFactory.getProvider();
     const status = await provider.deployVNF(functionName, image, {
       cpu: '2 Cores',
-      memory: '4GB'
+      memory: '4GB',
     });
 
     return status;

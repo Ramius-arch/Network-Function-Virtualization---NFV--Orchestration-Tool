@@ -1,152 +1,199 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useEnvironment } from '../context/EnvironmentContext';
+import { useOrchestration } from '../context/OrchestrationContext';
 import { fetchAPI } from '../utils/api';
+
+const DEFAULT_CONFIG = JSON.stringify(
+  {
+    rules: [
+      { id: 101, action: 'deny', src: '0.0.0.0/0', dest: 'db-cluster', port: 5432 },
+      { id: 102, action: 'allow', src: '10.0.0.0/24', dest: 'any', port: 'any' },
+    ],
+    logging: 'enabled',
+    threat_intel: 'active-sync',
+  },
+  null,
+  2,
+);
 
 const ControlPlane: React.FC = () => {
   const { envMode } = useEnvironment();
-  const [functionName, setFunctionName] = useState('firewall-v1');
-  const [config, setConfig] = useState(JSON.stringify({
-    "rules": [
-      { "id": 101, "action": "deny", "src": "any", "dest": "db-server", "port": 3306 },
-      { "id": 102, "action": "allow", "src": "10.0.0.0/24", "dest": "any", "port": "any" }
-    ],
-    "logging": "enabled",
-    "threat_intel": "active-sync"
-  }, null, 2));
+  const { vnfs, appendLog } = useOrchestration();
 
-  const [functionState, setFunctionState] = useState<any>({
-    "node_id": "fw-v1-primary",
-    "uptime": "14d 2h 35m",
-    "policy_version": "2.4.12-stable",
-    "active_sessions": 1458,
-    "last_sync": new Date().toISOString()
+  const [functionName, setFunctionName] = useState(vnfs[2]?.name || 'Core Firewall-A');
+  const [config, setConfig] = useState(DEFAULT_CONFIG);
+  const [functionState, setFunctionState] = useState<Record<string, unknown>>({
+    node_id: 'fw-v1-primary',
+    uptime: '14d 02h 35m',
+    policy_version: '2.4.12-stable',
+    active_sessions: 1458,
+    last_sync: new Date().toISOString(),
   });
-
   const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleConfigure = async () => {
-    setLoading(true);
-    setStatus('Pushing configuration to edge nodes...');
+  const jsonValid = useMemo(() => {
     try {
-      let parsedConfig = {};
-      try {
-        parsedConfig = JSON.parse(config);
-      } catch (e) {
-        throw new Error('Invalid JSON configuration');
-      }
-      const data = await fetchAPI('/api/control-plane/configure', {
+      JSON.parse(config);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [config]);
+
+  const handleConfigure = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setStatus('');
+
+    let parsedConfig: Record<string, unknown>;
+    try {
+      parsedConfig = JSON.parse(config) as Record<string, unknown>;
+    } catch {
+      setError('Invalid JSON payload. Fix syntax errors before committing.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const data = await fetchAPI<{ functionName?: string }>('/api/control-plane/configure', {
         method: 'POST',
-        body: JSON.stringify({ functionName, config: parsedConfig }),
+        body: JSON.stringify({ functionName: functionName.trim(), config: parsedConfig }),
       });
-      setStatus(`Configuration propagated successfully for ${data.functionName || functionName}.`);
-    } catch (err: any) {
-      setStatus(`Configuration failed: ${err.message}`);
+      const target = data.functionName || functionName.trim();
+      setFunctionState((prev) => ({
+        ...prev,
+        node_id: target.toLowerCase().replace(/\s+/g, '-'),
+        applied_config: parsedConfig,
+        last_sync: new Date().toISOString(),
+      }));
+      setStatus(`Policy committed to ${target}.`);
+      appendLog('OK', 'Control Plane', `Committed updated JSON policy to ${target}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Configuration push failed.');
     } finally {
       setLoading(false);
     }
   };
 
   const handleGetState = async () => {
+    setError('');
+    setStatus('');
     setLoading(true);
-    setStatus('Polling remote state sensors...');
     try {
-      const data = await fetchAPI(`/api/control-plane/state/${functionName}`, {
-        method: 'GET',
-      });
-      setFunctionState(data.state || {
-        "node_id": `${functionName}-primary`,
-        "uptime": "0d 0h 15m",
-        "policy_version": "custom-rc1",
-        "active_sessions": Math.floor(Math.random() * 500),
-        "last_sync": new Date().toISOString()
-      });
-      setStatus(`State data synchronized for ${functionName}.`);
-    } catch (err: any) {
-      setStatus(`Query failed: ${err.message}`);
+      const data = await fetchAPI<{ state?: Record<string, unknown> }>(
+        `/api/control-plane/state/${encodeURIComponent(functionName.trim())}`,
+        { method: 'GET' },
+      );
+      if (data.state) {
+        setFunctionState(data.state);
+      }
+      setStatus(`Operational state queried for ${functionName.trim()}.`);
+      appendLog('INFO', 'Control Plane', `Queried state snapshot from ${functionName.trim()}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'State query failed.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center border-b border-white/5 pb-4">
+    <div className="ops-panel p-6 space-y-6 text-left">
+      <div className="flex items-start justify-between gap-4 pb-4 border-b border-[var(--border-subtle)]">
         <div>
-          <h3 className="text-xl font-bold font-space-grotesk text-white">
-            {envMode === 'demo' ? 'Control Plane Simulation' : 'Control Plane Manager'}
-          </h3>
-          <p className="text-[10px] text-slate-500 font-mono tracking-wider uppercase mt-1">L4_ROUTING_GATEWAYS</p>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Control Plane Policy Manager</h2>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            Push structured ACL and routing JSON policies to active virtual functions.
+          </p>
         </div>
+        <span className="text-xs font-mono px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+          {envMode === 'demo' ? 'Sandbox' : 'Live API'}
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        
-        {/* Left Column: Form Controls */}
-        <div className="space-y-6">
-          <div className="space-y-1 text-left">
-            <label className="text-[9px] text-slate-400 uppercase font-bold ml-1 font-mono">TARGET_FUNCTION_NAME</label>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <form onSubmit={handleConfigure} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="cp-target" className="block text-xs font-medium text-[var(--text-secondary)]">
+              Target function
+            </label>
             <input
+              id="cp-target"
               type="text"
-              placeholder="e.g. firewall-service-alpha"
-              className="premium-input w-full font-mono text-sm"
+              list="vnf-targets"
+              className="ops-input w-full font-mono"
               value={functionName}
               onChange={(e) => setFunctionName(e.target.value)}
+              disabled={loading}
             />
+            <datalist id="vnf-targets">
+              {vnfs.map((v) => (
+                <option key={v.id} value={v.name} />
+              ))}
+            </datalist>
           </div>
 
-          <div className="space-y-1 text-left">
-            <label className="text-[9px] text-slate-400 uppercase font-bold ml-1 font-mono">JSON_CONFIGURATION_BLOB</label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="cp-json" className="block text-xs font-medium text-[var(--text-secondary)]">
+                Policy payload (JSON)
+              </label>
+              <span
+                className={`text-xs font-mono ${jsonValid ? 'text-[var(--status-ok)]' : 'text-[var(--status-danger)]'}`}
+              >
+                {jsonValid ? 'Valid JSON' : 'Syntax error'}
+              </span>
+            </div>
             <textarea
-              className="premium-input w-full h-64 font-mono text-sm resize-none custom-scrollbar"
+              id="cp-json"
+              className="ops-input w-full h-64 font-mono text-xs resize-y ops-scroll"
               value={config}
               onChange={(e) => setConfig(e.target.value)}
+              disabled={loading}
+              spellCheck={false}
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          {error && (
+            <p role="alert" className="text-xs text-[var(--status-danger)]">
+              {error}
+            </p>
+          )}
+          {status && (
+            <p role="status" className="text-xs font-mono text-[var(--status-ok)]">
+              {status}
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <button
-              onClick={handleConfigure}
-              disabled={loading}
-              className="py-4 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-bold transition-all uppercase tracking-wider text-xs shadow-lg shadow-violet-600/20 active:scale-95"
+              type="submit"
+              disabled={loading || !jsonValid}
+              className="btn-press py-2.5 rounded-md bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:bg-white text-sm font-medium disabled:opacity-50 cursor-pointer"
             >
-              {loading ? 'Propagating...' : 'Commit Changes'}
+              {loading ? 'Committing...' : 'Commit policy'}
             </button>
             <button
+              type="button"
               onClick={handleGetState}
               disabled={loading}
-              className="border border-white/10 hover:border-violet-500/30 text-white py-4 rounded-2xl font-bold transition-all uppercase text-[10px] tracking-widest bg-slate-900/50 hover:bg-violet-600/10"
+              className="btn-press py-2.5 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--border-subtle)] border border-[var(--border-strong)] text-sm font-medium text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
             >
-              {loading ? 'Interrogating...' : 'Query Sensor State'}
+              Query sensor state
             </button>
           </div>
-        </div>
+        </form>
 
-        {/* Right Column: State Dump */}
-        <div className="space-y-6">
-          <div className="p-6 bg-slate-950/60 rounded-2xl border border-white/5 h-full flex flex-col justify-between">
-            <div>
-              <h4 className="text-[9px] font-bold text-slate-400 uppercase font-mono tracking-widest border-b border-white/5 pb-2 text-left">
-                Operational_State_Dump
-              </h4>
-              <div className="flex-grow space-y-4 overflow-y-auto custom-scrollbar pr-2 mt-4 min-h-[300px]">
-                <div className="animate-fade-in text-left">
-                  <pre className="text-xs bg-slate-900/40 p-5 rounded-2xl border border-white/5 font-mono overflow-auto max-h-[400px] text-green-400/90">
-                    {JSON.stringify(functionState, null, 2)}
-                  </pre>
-                </div>
-              </div>
-            </div>
-
-            {status && (
-              <div className="mt-4 pt-4 border-t border-white/5 flex items-center gap-3">
-                <div className="w-1.5 h-1.5 rounded-full animate-ping bg-violet-500"></div>
-                <p className="text-[9px] text-slate-500 font-mono truncate">{status}</p>
-              </div>
-            )}
+        <div className="ops-panel-elevated p-5 space-y-3">
+          <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-subtle)]">
+            <h3 className="text-xs font-mono font-medium text-[var(--text-secondary)]">Operational state snapshot</h3>
+            <span className="text-xs font-mono text-[var(--status-ok)]">Synced</span>
           </div>
+          <pre className="text-xs font-mono text-[var(--text-primary)] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-md p-4 overflow-auto max-h-[340px] ops-scroll leading-relaxed">
+            {JSON.stringify(functionState, null, 2)}
+          </pre>
         </div>
-
       </div>
     </div>
   );

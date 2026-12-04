@@ -1,228 +1,242 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { NavLink } from 'react-router-dom';
+import { Activity, ArrowRight, Cpu, Network, RotateCcw, Server, ShieldAlert, Terminal } from 'lucide-react';
 import { useEnvironment } from '../context/EnvironmentContext';
+import { useOrchestration } from '../context/OrchestrationContext';
 
 const DashboardOverview: React.FC = () => {
   const { envMode } = useEnvironment();
-  const [pulseCount, setPulseCount] = useState(0);
+  const {
+    vnfs,
+    links,
+    leases,
+    flowRules,
+    eventLogs,
+    scenario,
+    healthScore,
+    activeVnfCount,
+    faultedCount,
+    avgLatencyMs,
+    totalAllocatedCores,
+    totalAllocatedRamGb,
+    resetSandbox,
+  } = useOrchestration();
 
-  // Constants to animate the metrics values
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setPulseCount(prev => prev + 1);
-    }, 2000);
-    return () => clearInterval(timer);
-  }, []);
+  const statusTone =
+    faultedCount > 0 || scenario === 'ddos'
+      ? { label: 'Degraded', color: 'text-[var(--status-danger)]', dot: 'bg-[var(--status-danger)]' }
+      : scenario === 'failover'
+        ? { label: 'Failover active', color: 'text-[var(--status-warn)]', dot: 'bg-[var(--status-warn)]' }
+        : { label: 'Nominal', color: 'text-[var(--status-ok)]', dot: 'bg-[var(--status-ok)]' };
 
   return (
-    <div className="max-w-7xl mx-auto py-12 px-6 animate-fade-in space-y-16">
-      
-      {/* Title Panel */}
-      <div className="text-center md:text-left flex flex-col md:flex-row justify-between items-center border-b border-white/5 pb-8 gap-6">
-        <div>
-          <span className="text-[10px] font-bold font-mono text-violet-500 uppercase tracking-[0.4em] block mb-2">Orchestration control plane</span>
-          <h1 className="text-4xl md:text-5xl font-bold font-space-grotesk tracking-tight text-white leading-tight">
-            ATOMIC <span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-500 to-cyan-400">OPERATOR_DECK</span>
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-8 space-y-8 text-left">
+      {/* Page Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--border-subtle)]">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+            Control Plane Overview
           </h1>
-          <p className="text-sm text-slate-400 max-w-xl mt-2 font-light">
+          <p className="text-sm text-[var(--text-secondary)]">
             {envMode === 'demo'
-              ? 'Demo Sandbox: Telemetry and VNF Provisioning simulated on mock clusters.'
-              : 'Production Console: Active VNF lifecycles synchronizing with local docker daemon.'}
+              ? 'Browser sandbox active. Provisioning, fault injection, and telemetry changes persist locally.'
+              : 'Live mode connected to your REST orchestration backend and Docker VIM provider.'}
           </p>
         </div>
 
-        {/* Global connection status badge */}
-        <div className="flex items-center gap-3 bg-slate-900/80 border border-white/5 rounded-2xl px-5 py-3 backdrop-blur-xl">
-          <span className="relative flex h-2 w-2 items-center justify-center">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75"></span>
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-green-500"></span>
-          </span>
-          <div className="text-left font-mono">
-            <p className="text-[9px] text-slate-500 leading-none">VIM_DAEMON</p>
-            <p className="text-[10px] text-slate-200 font-bold leading-none mt-1">CONNECTED_OK</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="ops-panel px-3.5 py-2 flex items-center gap-2.5 text-xs font-mono">
+            <span className={`w-2 h-2 rounded-full ${statusTone.dot}`} />
+            <span className="text-[var(--text-muted)]">Fabric:</span>
+            <span className={`font-medium ${statusTone.color}`}>{statusTone.label}</span>
           </div>
+
+          {envMode === 'demo' && (
+            <button
+              type="button"
+              onClick={resetSandbox}
+              className="btn-press px-3 py-2 rounded-md bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Reset sandbox</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* premium 21st.dev style Bento Grid */}
-      <div className="bento-grid">
-        
-        {/* Card 1: Network Topology Console (Span 2x2) */}
-        <NavLink 
-          to="/topology" 
-          className="bento-card border-beam md:col-span-2 md:row-span-2 group cursor-pointer"
-        >
-          <div className="glow-dot-pattern" />
-          <div className="card-glow-blob" />
-          
-          <div className="relative z-10 flex flex-col justify-between h-full w-full">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[9px] font-bold font-mono text-cyan-500 uppercase tracking-widest">Live Topology Map</span>
-                <h3 className="text-2xl font-bold font-space-grotesk text-white mt-1 group-hover:text-cyan-400 transition-colors">Topology Hub</h3>
-                <p className="text-xs text-slate-400 mt-2 max-w-sm">Graph view connecting virtualization layers, access gateways, and security groups in real-time.</p>
+      {/* Synchronized KPI Strip */}
+      <section aria-label="Cluster metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="ops-panel p-5 space-y-1.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Cluster health</p>
+          <p className="text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{healthScore}%</p>
+          <p className={`text-xs font-mono ${statusTone.color}`}>
+            {faultedCount > 0 ? `${faultedCount} faulted node(s)` : 'Zero active faults'}
+          </p>
+        </div>
+
+        <div className="ops-panel p-5 space-y-1.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Provisioned VNFs</p>
+          <p className="text-2xl font-semibold tabular-nums text-[var(--text-primary)]">
+            {activeVnfCount} <span className="text-sm font-normal text-[var(--text-muted)]">/ {vnfs.length} total</span>
+          </p>
+          <p className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+            {links.filter((l) => l.active).length} active topology links
+          </p>
+        </div>
+
+        <div className="ops-panel p-5 space-y-1.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Allocated compute</p>
+          <p className="text-2xl font-semibold tabular-nums text-[var(--text-primary)]">
+            {totalAllocatedCores} <span className="text-sm font-normal text-[var(--text-muted)]">vCPU</span>
+          </p>
+          <p className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+            {totalAllocatedRamGb} GB RAM across {leases.length} leases
+          </p>
+        </div>
+
+        <div className="ops-panel p-5 space-y-1.5">
+          <p className="text-xs font-medium text-[var(--text-secondary)]">Fabric latency</p>
+          <p className="text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{avgLatencyMs} ms</p>
+          <p className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+            {flowRules.length} SDN forwarding rule(s)
+          </p>
+        </div>
+      </section>
+
+      {/* Balanced 12-Col Operational Workspace Grid (Zero Orphan Cells) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Left 7 cols: Operational Domains */}
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <NavLink to="/topology" className="ops-panel card-interactive p-5 flex flex-col justify-between gap-5 group">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="w-8 h-8 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--brand-accent)]">
+                  <Network className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">{vnfs.length} nodes</span>
               </div>
-              <div className="text-2xl opacity-40 group-hover:opacity-100 group-hover:scale-110 transition-all duration-300">⌬</div>
+              <h2 className="text-base font-semibold text-[var(--text-primary)] pt-1">Network Topology</h2>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Inspect live service chains, wire new paths, inject faults, or deploy nodes directly onto the graph.
+              </p>
             </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--brand-accent)]">
+              <span>Open topology graph</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </NavLink>
 
-            {/* Interactive Vector mini map simulation */}
-            <div className="h-44 w-full bg-slate-950/70 border border-white/5 rounded-2xl my-6 flex items-center justify-center relative overflow-hidden">
-              <svg className="w-full h-full opacity-60" viewBox="0 0 400 180">
-                {/* Node connections */}
-                <path d="M 80 90 Q 200 40 320 90 M 80 90 Q 200 140 320 90 M 200 90 L 80 90 M 200 90 L 320 90" fill="none" stroke="#334155" strokeWidth="2" />
-                <path d="M 80 90 Q 200 40 320 90" fill="none" stroke="#0891B2" strokeWidth="2" className="optical-track" />
-                
-                {/* Nodes */}
-                <circle cx="80" cy="90" r="18" fill="#1E293B" stroke="#0891B2" strokeWidth="2" />
-                <circle cx="80" cy="90" r="4" fill="#0891B2" />
-                <text x="80" y="125" fill="#64748B" fontSize="8" fontFamily="monospace" textAnchor="middle">INGRESS_GATE</text>
-
-                <circle cx="200" cy="90" r="22" fill="#1E293B" stroke="#7C3AED" strokeWidth="2" />
-                <circle cx="200" cy="90" r="6" fill="#7C3AED" className="animate-ping" />
-                <circle cx="200" cy="90" r="4" fill="#7C3AED" />
-                <text x="200" y="125" fill="#64748B" fontSize="8" fontFamily="monospace" textAnchor="middle">VNF_CORE_CPU</text>
-
-                <circle cx="320" cy="90" r="18" fill="#1E293B" stroke="#0891B2" strokeWidth="2" />
-                <circle cx="320" cy="90" r="4" fill="#0891B2" />
-                <text x="320" y="125" fill="#64748B" fontSize="8" fontFamily="monospace" textAnchor="middle">EGRESS_GATE</text>
-              </svg>
+          <NavLink
+            to="/monitoring"
+            className="ops-panel card-interactive p-5 flex flex-col justify-between gap-5 group"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="w-8 h-8 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--brand-accent)]">
+                  <Activity className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <span className="text-xs font-mono text-[var(--text-muted)] capitalize">{scenario}</span>
+              </div>
+              <h2 className="text-base font-semibold text-[var(--text-primary)] pt-1">Telemetry & Simulation</h2>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Track CPU, memory, and normalized Mbps throughput per VNF and run DDoS or failover stress drills.
+              </p>
             </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--brand-accent)]">
+              <span>Open telemetry</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </NavLink>
 
-            <div className="flex items-center text-[10px] font-bold font-mono text-cyan-500 group-hover:translate-x-2 transition-transform tracking-widest mt-auto">
-              ACCESS TOPOLOGY MAP <span className="ml-2">→</span>
+          <NavLink
+            to="/provisioning"
+            className="ops-panel card-interactive p-5 flex flex-col justify-between gap-5 group"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="w-8 h-8 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--brand-accent)]">
+                  <Server className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                  {totalAllocatedCores} vCPU
+                </span>
+              </div>
+              <h2 className="text-base font-semibold text-[var(--text-primary)] pt-1">VNF Provisioning</h2>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Reserve compute quotas, scale existing leases, instantiate container images, or pause running instances.
+              </p>
             </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--brand-accent)]">
+              <span>Manage provisioning</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </NavLink>
+
+          <NavLink
+            to="/operations"
+            className="ops-panel card-interactive p-5 flex flex-col justify-between gap-5 group"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="w-8 h-8 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--brand-accent)]">
+                  <Terminal className="w-4 h-4" strokeWidth={1.75} />
+                </span>
+                <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                  {flowRules.length} rules
+                </span>
+              </div>
+              <h2 className="text-base font-semibold text-[var(--text-primary)] pt-1">Plane Operations</h2>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Commit control-plane JSON ACLs, install SDN CIDR flow routes, and bridge legacy switch CLI commands.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--brand-accent)]">
+              <span>Open operations</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </NavLink>
+        </div>
+
+        {/* Right 5 cols: Real Synchronized Audit Event Stream */}
+        <div className="lg:col-span-5 ops-panel flex flex-col overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-elevated)]">
+            <div className="flex items-center gap-2">
+              {faultedCount > 0 ? (
+                <ShieldAlert className="w-4 h-4 text-[var(--status-danger)]" strokeWidth={1.75} />
+              ) : (
+                <Cpu className="w-4 h-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              )}
+              <h2 className="text-sm font-medium text-[var(--text-primary)]">Recent operational events</h2>
+            </div>
+            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">{eventLogs.length} entries</span>
           </div>
-        </NavLink>
 
-        {/* Card 2: Telemetry metrics (Span 1x1) */}
-        <NavLink 
-          to="/monitoring" 
-          className="bento-card border-beam group cursor-pointer"
-        >
-          <div className="glow-dot-pattern" />
-          <div className="relative z-10 flex flex-col justify-between h-full w-full">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[9px] font-bold font-mono text-violet-500 uppercase tracking-widest">System metrics</span>
-                <h3 className="text-lg font-bold font-space-grotesk text-white mt-1 group-hover:text-violet-400 transition-colors">Telemetry Stream</h3>
-              </div>
-              <span className="text-xl opacity-40">📈</span>
-            </div>
-            
-            {/* Live moving graph wave */}
-            <div className="h-16 w-full flex items-end overflow-hidden my-4">
-              <svg viewBox="0 0 120 40" className="w-full h-full">
-                <path 
-                  d={`M 0 ${25 + Math.sin(pulseCount) * 5} Q 20 ${10 - Math.sin(pulseCount) * 6} 40 ${20 + Math.sin(pulseCount) * 4} T 80 ${15 - Math.sin(pulseCount) * 8} T 120 ${20 + Math.sin(pulseCount) * 5}`} 
-                  fill="none" 
-                  stroke="#7C3AED" 
-                  strokeWidth="2" 
-                  strokeLinecap="round"
-                />
-                <path 
-                  d={`M 0 ${25 + Math.sin(pulseCount) * 5} Q 20 ${10 - Math.sin(pulseCount) * 6} 40 ${20 + Math.sin(pulseCount) * 4} T 80 ${15 - Math.sin(pulseCount) * 8} T 120 ${20 + Math.sin(pulseCount) * 5} L 120 40 L 0 40 Z`} 
-                  fill="url(#grad)" 
-                  opacity="0.1" 
-                />
-                <defs>
-                  <linearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#7C3AED" />
-                    <stop offset="100%" stopColor="#7C3AED" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-              </svg>
-            </div>
-
-            <div className="text-[10px] font-bold font-mono text-violet-500 group-hover:translate-x-2 transition-transform tracking-widest mt-auto">
-              OPEN Telemetry <span className="ml-2">→</span>
-            </div>
-          </div>
-        </NavLink>
-
-        {/* Card 3: Provisioning Engine (Span 1x1) */}
-        <NavLink 
-          to="/provisioning" 
-          className="bento-card border-beam group cursor-pointer"
-        >
-          <div className="glow-dot-pattern" />
-          <div className="relative z-10 flex flex-col justify-between h-full w-full">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[9px] font-bold font-mono text-cyan-500 uppercase tracking-widest">Hardware provisioner</span>
-                <h3 className="text-lg font-bold font-space-grotesk text-white mt-1 group-hover:text-cyan-400 transition-colors">VIM Deployer</h3>
-              </div>
-              <span className="text-xl opacity-40">⚙️</span>
-            </div>
-
-            {/* Micro details */}
-            <div className="space-y-2 my-4 font-mono text-[9px] text-slate-500">
-              <div className="flex justify-between">
-                <span>DOCKER_VIM:</span>
-                <span className="text-green-400 font-bold">READY</span>
-              </div>
-              <div className="flex justify-between">
-                <span>CPU_THREADS:</span>
-                <span className="text-slate-300">12 / 16 ALLOCATED</span>
-              </div>
-              <div className="flex justify-between">
-                <span>RAM_LEASED:</span>
-                <span className="text-slate-300">8.0 GB</span>
-              </div>
-            </div>
-
-            <div className="text-[10px] font-bold font-mono text-cyan-500 group-hover:translate-x-2 transition-transform tracking-widest mt-auto">
-              PROVISION ASSETS <span className="ml-2">→</span>
-            </div>
-          </div>
-        </NavLink>
-
-        {/* Card 4: Operations Plane (Span 1x1) */}
-        <NavLink 
-          to="/operations" 
-          className="bento-card border-beam group cursor-pointer"
-        >
-          <div className="glow-dot-pattern" />
-          <div className="relative z-10 flex flex-col justify-between h-full w-full">
-            <div className="flex justify-between items-start">
-              <div>
-                <span className="text-[9px] font-bold font-mono text-violet-500 uppercase tracking-widest">Active routing</span>
-                <h3 className="text-lg font-bold font-space-grotesk text-white mt-1 group-hover:text-violet-400 transition-colors">Plane Control</h3>
-              </div>
-              <span className="text-xl opacity-40">⚡</span>
-            </div>
-
-            {/* Telemetry log preview */}
-            <div className="bg-slate-950/70 border border-white/5 p-3 rounded-xl font-mono text-[8px] text-slate-400 space-y-1 my-4">
-              <p className="text-green-500/80">&gt; routing_table commit ok</p>
-              <p className="text-slate-500">&gt; acl_rule: block source 10.0.8.2</p>
-              <p className="text-cyan-500">&gt; links synched cleanly</p>
-            </div>
-
-            <div className="text-[10px] font-bold font-mono text-violet-500 group-hover:translate-x-2 transition-transform tracking-widest mt-auto">
-              MANAGE ROUTING <span className="ml-2">→</span>
-            </div>
-          </div>
-        </NavLink>
-
-        {/* Card 5: Infrastructure health status (Span 3x1) */}
-        <div className="bento-card md:col-span-3 min-h-[140px] flex-row items-center justify-between gap-8">
-          <div className="glow-dot-pattern" />
-          <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-8 w-full">
-            {[
-              { label: 'Cluster Clusters', value: '4 nodes', trend: 'ACTIVE' },
-              { label: 'Total VNFs active', value: '158 running', trend: '+12 updates' },
-              { label: 'VIM Success Rate', value: '99.99%', trend: 'HEALTHY' },
-              { label: 'Internal Latency', value: '11.8ms', trend: 'OPTIMIZED' }
-            ].map((stat, i) => (
-              <div key={i} className="space-y-1 font-mono text-left">
-                <span className="text-[8px] text-slate-500 uppercase tracking-widest block">{stat.label}</span>
-                <span className="text-2xl font-bold font-space-grotesk text-white block">{stat.value}</span>
-                <span className="text-[8px] font-bold text-green-500/80">{stat.trend}</span>
+          <div className="divide-y divide-[var(--border-subtle)] max-h-[380px] overflow-y-auto ops-scroll">
+            {eventLogs.slice(0, 10).map((entry) => (
+              <div key={entry.id} className="px-5 py-3 flex items-start gap-3 text-xs">
+                <span
+                  className={`font-mono font-semibold shrink-0 w-12 ${
+                    entry.level === 'ALERT'
+                      ? 'text-[var(--status-danger)]'
+                      : entry.level === 'WARN'
+                        ? 'text-[var(--status-warn)]'
+                        : entry.level === 'OK'
+                          ? 'text-[var(--status-ok)]'
+                          : 'text-[var(--brand-accent)]'
+                  }`}
+                >
+                  {entry.level}
+                </span>
+                <div className="min-w-0 flex-grow">
+                  <p className="text-[var(--text-primary)] leading-snug">{entry.message}</p>
+                  <p className="text-[var(--text-muted)] font-mono mt-0.5 tabular-nums">
+                    {entry.source} · {entry.timestamp}
+                  </p>
+                </div>
               </div>
             ))}
           </div>
         </div>
-
       </div>
     </div>
   );

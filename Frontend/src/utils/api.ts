@@ -1,132 +1,160 @@
-export const fetchAPI = async (endpoint: string, options: RequestInit = {}) => {
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+interface JsonRecord {
+  [key: string]: unknown;
+}
+
+const parseRequestBody = (body?: BodyInit | null): JsonRecord => {
+  if (typeof body !== 'string') return {};
+  try {
+    return JSON.parse(body) as JsonRecord;
+  } catch {
+    return {};
+  }
+};
+
+export const buildApiUrl = (endpoint: string): string => {
+  if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
+    return endpoint;
+  }
+  if (!API_BASE) {
+    return endpoint;
+  }
+  // When calling an explicit backend host directly, rewrite /api/auth -> /auth
+  if (endpoint.startsWith('/api/auth')) {
+    return `${API_BASE}${endpoint.replace(/^\/api/, '')}`;
+  }
+  return `${API_BASE}${endpoint}`;
+};
+
+export const fetchAPI = async <T = JsonRecord>(endpoint: string, options: RequestInit = {}): Promise<T> => {
   const envMode = localStorage.getItem('atomic_env_mode') || 'demo';
 
-  // ── CENTRALIZED DEMO MODE INTERCEPTOR ──────────────────────────────────────
-  // If the sandbox is in Demo Mode, bypass the backend endpoints entirely.
-  // This solves console clutter (401 Unauthorized errors) and keeps the demo
-  // completely robust and operational client-side.
   if (envMode === 'demo') {
-    await new Promise((resolve) => setTimeout(resolve, 300)); // simulate network latency
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    const body = parseRequestBody(options.body);
 
     if (endpoint.includes('/api/monitoring/metrics')) {
       const parts = endpoint.split('/');
-      const funcName = parts[parts.length - 1] || 'Firewall';
+      const funcName = decodeURIComponent(parts[parts.length - 1] || 'Firewall');
       return {
         functionName: funcName,
-        cpuUsage: `${Math.floor(Math.random() * 30 + 15)}%`,
-        memoryUsage: `${(Math.random() * 4 + 2).toFixed(1)}GB`,
-        networkThroughput: `${Math.floor(Math.random() * 400 + 800)}Mbps`,
+        cpuUsage: `${Math.floor(Math.random() * 26 + 18)}%`,
+        memoryUsage: `${(Math.random() * 4 + 3).toFixed(1)}GB`,
+        networkThroughput: `${Math.floor(Math.random() * 450 + 750)}Mbps`,
         timestamp: new Date().toISOString(),
-      };
+      } as T;
     }
 
     if (endpoint.includes('/api/virtualization-layer/deploy')) {
-      let body: any = {};
-      try { body = JSON.parse(options.body as string); } catch (e) {}
       return {
-        functionName: body.functionName || 'vnf-instance',
+        functionName: (body.functionName as string) || 'vnf-instance',
         status: 'deployed',
-        instanceId: `inst-${Math.floor(Math.random() * 9000 + 1000)}`,
-      };
+        instanceId: `vnf-${Math.random().toString(36).slice(2, 8)}`,
+      } as T;
     }
 
     if (endpoint.includes('/api/virtualization-layer/remove')) {
-      let body: any = {};
-      try { body = JSON.parse(options.body as string); } catch (e) {}
       return {
-        functionName: body.functionName || 'vnf-instance',
+        functionName: (body.functionName as string) || 'vnf-instance',
         status: 'removed',
-      };
+      } as T;
     }
 
     if (endpoint.includes('/api/resource-allocator/allocate')) {
-      let body: any = {};
-      try { body = JSON.parse(options.body as string); } catch (e) {}
+      const resources = (body.resources as JsonRecord) || {};
       return {
-        functionName: body.functionName || 'edge-node',
-        allocatedCpu: `${body.resources?.cpu || '2'} Cores`,
-        allocatedMemory: `${body.resources?.memory || '4'}GB`,
-        status: 'active',
-      };
+        functionName: (body.functionName as string) || 'edge-node',
+        allocatedCpu: `${resources.cpu || '4'} vCPU`,
+        allocatedMemory: `${resources.memory || '8'} GB`,
+        status: 'allocated',
+      } as T;
     }
 
     if (endpoint.includes('/api/resource-allocator/scale')) {
-      let body: any = {};
-      try { body = JSON.parse(options.body as string); } catch (e) {}
+      const isUp = body.scale === 'up';
       return {
-        functionName: body.functionName || 'edge-node',
-        allocatedCpu: body.scale === 'up' ? '16 Cores' : '4 Cores',
-        allocatedMemory: body.scale === 'up' ? '64GB' : '16GB',
-        status: 'scaled',
-      };
+        functionName: (body.functionName as string) || 'edge-node',
+        allocatedCpu: isUp ? '16 vCPU' : '4 vCPU',
+        allocatedMemory: isUp ? '64 GB' : '16 GB',
+        status: isUp ? 'scaled_up' : 'scaled_down',
+      } as T;
     }
 
     if (endpoint.includes('/api/control-plane/configure')) {
-      let body: any = {};
-      try { body = JSON.parse(options.body as string); } catch (e) {}
       return {
-        functionName: body.functionName || 'control-node',
+        functionName: (body.functionName as string) || 'firewall-v1',
         status: 'configured',
-      };
+      } as T;
     }
 
     if (endpoint.includes('/api/control-plane/state')) {
       const parts = endpoint.split('/');
-      const funcName = parts[parts.length - 1] || 'firewall-v1';
+      const funcName = decodeURIComponent(parts[parts.length - 1] || 'firewall-v1');
       return {
         state: {
           node_id: `${funcName}-primary`,
-          uptime: '12d 4h 11m',
-          policy_version: '3.1.2-sandbox',
-          active_sessions: Math.floor(Math.random() * 800 + 200),
+          uptime: '12d 04h 11m',
+          policy_version: '2.4.12-sandbox',
+          active_sessions: Math.floor(Math.random() * 800 + 240),
           last_sync: new Date().toISOString(),
         },
-      };
+      } as T;
     }
 
     if (endpoint.includes('/api/data-plane/route')) {
-      return { message: 'SDN Flow table updated. Gateways peered.' };
+      return {
+        message: `SDN flow rule installed: ${String(body.source || '0.0.0.0/0')} -> ${String(body.destination || 'gateway')}`,
+      } as T;
     }
 
     if (endpoint.includes('/api/data-plane/clear')) {
-      return { message: 'All dynamic packet filter rules flushed.' };
+      return { message: 'Dynamic packet filter table flushed.' } as T;
     }
 
     if (endpoint.includes('/api/legacy-integration/wrap')) {
+      const cmd = String(body.legacyCommand || 'show ip ospf neighbor detail');
       return {
-        source: 'Legacy_IOS_Switch',
+        source: 'Cisco_Nexus_9k-S2',
         status: 'bridged',
-        protocols: ['OSPF', 'BGP'],
-        wrappedCommand: 'show ip ospf neighbors',
-      };
+        protocols: ['OSPFv2', 'BGP-4'],
+        translated_command: cmd,
+        execution_status: 'proxy_success',
+        timestamp: new Date().toISOString(),
+      } as T;
     }
 
     if (endpoint.includes('/api/legacy-integration/test')) {
-      return { status: 'peered', latency: '6ms' };
+      return {
+        endpoint: String(body.apiUrl || ''),
+        status: 'reachable',
+        latency_ms: Math.floor(Math.random() * 11 + 6),
+        tls_verified: true,
+        timestamp: new Date().toISOString(),
+      } as T;
     }
 
     if (endpoint.includes('/api/network-function')) {
-      return [];
+      return [] as unknown as T;
     }
   }
 
-  // ── PRODUCTION LIVE MODE ───────────────────────────────────────────────────
   const token = localStorage.getItem('token');
-  const headers = {
+  const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   };
 
-  const response = await fetch(endpoint, {
+  const response = await fetch(buildApiUrl(endpoint), {
     ...options,
     headers,
   });
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
+    const errorData = (await response.json().catch(() => ({}))) as { message?: string };
     throw new Error(errorData.message || `API request failed with status ${response.status}`);
   }
 
-  return response.json();
+  return (await response.json()) as T;
 };

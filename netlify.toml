@@ -1,22 +1,10 @@
 [build]
   base = "Frontend"
   command = "npm run build"
-  publish = "Frontend/dist"
+  publish = "dist"
 
-# Proxy rules to forward frontend API requests to the Render backend
-[[redirects]]
-  from = "/api/auth/*"
-  to = "https://YOUR-RENDER-BACKEND-URL.onrender.com/auth/:splat"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/*"
-  to = "https://YOUR-RENDER-BACKEND-URL.onrender.com/api/:splat"
-  status = 200
-  force = true
-
-# SPA client-side routing fallback (redirect all other paths to index.html)
+# SPA client-side routing fallback
+# For live backend proxying, set VITE_API_URL in Netlify environment variables.
 [[redirects]]
   from = "/*"
   to = "/index.html"

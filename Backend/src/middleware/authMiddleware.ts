@@ -1,8 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import logger from '../config/logger.js';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecretjwtkey'; // This should match the one in auth.ts
+import { getJwtSecret } from '../config/env.js';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -19,7 +18,7 @@ const authMiddleware = (req: AuthRequest, res: Response, next: NextFunction) => 
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { id: string; username: string };
+    const decoded = jwt.verify(token, getJwtSecret()) as { id: string; username: string };
     req.user = decoded;
     next();
   } catch (err: unknown) {

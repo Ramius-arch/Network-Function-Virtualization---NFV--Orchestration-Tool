@@ -1,129 +1,113 @@
-import { useEffect } from 'react';
+import React, { Suspense, lazy } from 'react';
+import { HashRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
-import Login from './components/Login';
-import Register from './components/Register';
+import GlobalToasts from './components/GlobalToasts';
 import { useAuth } from './context/AuthContext';
-import { TutorialProvider, useTutorial } from './context/TutorialContext';
 import { AccessibilityProvider } from './context/AccessibilityContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
-import TutorialOverlay from './components/TutorialOverlay';
-import AtomicMascot from './components/AtomicMascot';
-import AccessibilityPanel from './components/AccessibilityPanel';
-import FeedbackButton from './components/FeedbackButton';
-import { HashRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import LandingPage from './pages/LandingPage';
-import DashboardOverview from './pages/DashboardOverview';
-import TopologyPage from './pages/TopologyPage';
-import MonitoringPage from './pages/MonitoringPage';
-import ProvisioningPage from './pages/ProvisioningPage';
-import OperationsPage from './pages/OperationsPage';
 import { NotificationProvider } from './context/NotificationContext';
-import GlobalToasts from './components/GlobalToasts';
+import { OrchestrationProvider } from './context/OrchestrationContext';
+
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const Login = lazy(() => import('./components/Login'));
+const Register = lazy(() => import('./components/Register'));
+const DashboardOverview = lazy(() => import('./pages/DashboardOverview'));
+const TopologyPage = lazy(() => import('./pages/TopologyPage'));
+const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
+const ProvisioningPage = lazy(() => import('./pages/ProvisioningPage'));
+const OperationsPage = lazy(() => import('./pages/OperationsPage'));
+
+const PageFallback: React.FC = () => (
+  <div className="min-h-[60dvh] flex items-center justify-center p-8">
+    <div className="w-full max-w-3xl space-y-4" aria-busy="true" aria-label="Loading view">
+      <div className="h-8 w-56 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] animate-pulse" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="h-32 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] animate-pulse" />
+        <div className="h-32 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] animate-pulse" />
+        <div className="h-32 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] animate-pulse" />
+      </div>
+    </div>
+  </div>
+);
 
 const AppContent: React.FC = () => {
   const { token, login } = useAuth();
-  const { startTutorial } = useTutorial();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (token) {
-      startTutorial([
-        {
-          id: 'welcome',
-          title: 'Atomic Platform',
-          description: 'Welcome to the evolved multi-page orchestration environment. Each operational domain now has its own dedicated space.',
-          targetSelector: 'body',
-          position: 'bottom',
-        },
-        {
-          id: 'nav',
-          title: 'Platform Navigation',
-          description: 'Use the new expanded navbar to jump between Topology, Monitoring, and Operations.',
-          targetSelector: 'nav',
-          position: 'bottom',
-        },
-        {
-          id: 'mascot',
-          title: 'Constant Support',
-          description: "I'll follow you across pages to provide context-aware tips!",
-          targetSelector: '.fixed.bottom-4.right-4',
-          position: 'left',
-        }
-      ]);
-    }
-  }, [token, startTutorial]);
-
-  // Public routes for logged-out visitors
   if (!token) {
     return (
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route 
-          path="/login" 
-          element={
-            <div className="min-h-screen bg-background text-text flex flex-col items-center justify-center p-4">
-              <Login onLoginSuccess={login} />
-              <button 
-                onClick={() => navigate('/register')} 
-                className="mt-6 text-xs text-primary hover:underline font-mono uppercase tracking-widest"
-              >
-                Create a new account
-              </button>
-              <button 
-                onClick={() => navigate('/')} 
-                className="mt-4 text-xs text-text/40 hover:text-text font-mono uppercase tracking-widest"
-              >
-                Back to Story
-              </button>
-            </div>
-          } 
-        />
-        <Route 
-          path="/register" 
-          element={
-            <div className="min-h-screen bg-background text-text flex flex-col items-center justify-center p-4">
-              <Register onRegisterSuccess={() => navigate('/login')} />
-              <button 
-                onClick={() => navigate('/login')} 
-                className="mt-6 text-xs text-primary hover:underline font-mono uppercase tracking-widest"
-              >
-                Already have an account? Login
-              </button>
-              <button 
-                onClick={() => navigate('/')} 
-                className="mt-4 text-xs text-text/40 hover:text-text font-mono uppercase tracking-widest"
-              >
-                Back to Story
-              </button>
-            </div>
-          } 
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route
+            path="/login"
+            element={
+              <Login
+                onLoginSuccess={(t) => {
+                  login(t);
+                  navigate('/dashboard', { replace: true });
+                }}
+                onNavigateRegister={() => navigate('/register')}
+                onNavigateHome={() => navigate('/')}
+              />
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <Register
+                onRegisterSuccess={() => navigate('/login')}
+                onNavigateLogin={() => navigate('/login')}
+                onNavigateHome={() => navigate('/')}
+              />
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     );
   }
 
-  // Secure control plane routes for logged-in operators
   return (
-    <div className="min-h-screen flex flex-col bg-background text-text transition-colors duration-300">
-      <Navbar />
-      <main className="flex-grow p-3 md:p-6 animate-fade-in container mx-auto">
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/dashboard" element={<DashboardOverview />} />
-          <Route path="/topology" element={<TopologyPage />} />
-          <Route path="/monitoring" element={<MonitoringPage />} />
-          <Route path="/provisioning" element={<ProvisioningPage />} />
-          <Route path="/operations" element={<OperationsPage />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </main>
-      <AtomicMascot />
-      <AccessibilityPanel />
-      <FeedbackButton />
-      <TutorialOverlay />
-      <GlobalToasts />
-    </div>
+    <Routes>
+      {/* Keep public overview standalone so navbars never stack */}
+      <Route
+        path="/welcome"
+        element={
+          <Suspense fallback={<PageFallback />}>
+            <LandingPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="*"
+        element={
+          <div className="min-h-[100dvh] flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+            <a
+              href="#console-main"
+              className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-md focus:bg-[var(--text-primary)] focus:text-[var(--bg-canvas)] focus:text-sm focus:font-medium"
+            >
+              Skip to main content
+            </a>
+            <Navbar />
+            <main id="console-main" className="flex-grow">
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                  <Route path="/dashboard" element={<DashboardOverview />} />
+                  <Route path="/topology" element={<TopologyPage />} />
+                  <Route path="/monitoring" element={<MonitoringPage />} />
+                  <Route path="/provisioning" element={<ProvisioningPage />} />
+                  <Route path="/operations" element={<OperationsPage />} />
+                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Routes>
+              </Suspense>
+            </main>
+            <GlobalToasts />
+          </div>
+        }
+      />
+    </Routes>
   );
 };
 
@@ -132,11 +116,11 @@ function App() {
     <AccessibilityProvider>
       <EnvironmentProvider>
         <NotificationProvider>
-          <TutorialProvider>
+          <OrchestrationProvider>
             <HashRouter>
               <AppContent />
             </HashRouter>
-          </TutorialProvider>
+          </OrchestrationProvider>
         </NotificationProvider>
       </EnvironmentProvider>
     </AccessibilityProvider>

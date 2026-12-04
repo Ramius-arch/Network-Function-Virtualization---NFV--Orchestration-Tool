@@ -1,98 +1,75 @@
 import React from 'react';
-import { useNotifications, type AlertType } from '../context/NotificationContext';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { useNotifications, type AlertType } from '../context/NotificationContext';
 
-const typeConfig: Record<AlertType, { border: string, bg: string, text: string, icon: string, indicator: string }> = {
-  error: {
-    border: 'border-red-500/30',
-    bg: 'bg-red-950/20',
-    text: 'text-red-400',
-    icon: '🚨',
-    indicator: 'bg-red-500'
-  },
-  warning: {
-    border: 'border-amber-500/30',
-    bg: 'bg-amber-950/20',
-    text: 'text-amber-400',
-    icon: '⚠️',
-    indicator: 'bg-amber-500'
-  },
-  success: {
-    border: 'border-green-500/30',
-    bg: 'bg-green-950/20',
-    text: 'text-green-400',
-    icon: '✓',
-    indicator: 'bg-green-500'
-  },
-  info: {
-    border: 'border-blue-500/30',
-    bg: 'bg-blue-950/20',
-    text: 'text-blue-400',
-    icon: 'ℹ',
-    indicator: 'bg-blue-500'
-  }
-};
+const typeStyles: Record<AlertType, { indicator: string; iconColor: string; Icon: React.FC<{ className?: string }> }> =
+  {
+    error: { indicator: 'bg-[var(--status-danger)]', iconColor: 'text-[var(--status-danger)]', Icon: AlertCircle },
+    warning: { indicator: 'bg-[var(--status-warn)]', iconColor: 'text-[var(--status-warn)]', Icon: AlertTriangle },
+    success: { indicator: 'bg-[var(--status-ok)]', iconColor: 'text-[var(--status-ok)]', Icon: CheckCircle2 },
+    info: { indicator: 'bg-[var(--brand-accent)]', iconColor: 'text-[var(--brand-accent)]', Icon: Info },
+  };
 
 const GlobalToasts: React.FC = () => {
   const { alerts, removeAlert } = useNotifications();
   const navigate = useNavigate();
 
   return (
-    <div className="fixed bottom-20 right-6 z-50 flex flex-col gap-4 max-w-sm w-full pointer-events-none">
+    <div
+      aria-live="polite"
+      aria-label="System notifications"
+      className="fixed bottom-5 right-5 z-50 flex flex-col gap-3 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"
+    >
       <AnimatePresence>
         {alerts.map((alert) => {
-          const config = typeConfig[alert.type];
+          const { indicator, iconColor, Icon } = typeStyles[alert.type];
           return (
             <motion.div
               key={alert.id}
-              initial={{ opacity: 0, y: 30, scale: 0.95 }}
+              role={alert.type === 'error' ? 'alert' : 'status'}
+              initial={{ opacity: 0, y: 16, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
-              layout
-              className={`pointer-events-auto w-full p-5 bg-slate-950/90 backdrop-blur-xl border ${config.border} rounded-2xl shadow-2xl flex flex-col gap-3 text-left relative overflow-hidden`}
+              exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.16 } }}
+              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+              className="pointer-events-auto ops-panel p-4 shadow-xl flex flex-col gap-2.5 text-left relative overflow-hidden"
             >
-              {/* Type Accent Strip */}
-              <div className={`absolute top-0 left-0 bottom-0 w-1 ${config.indicator}`} />
+              <div className={`absolute top-0 left-0 bottom-0 w-1 ${indicator}`} />
 
-              <div className="flex justify-between items-start pl-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm shrink-0">{config.icon}</span>
-                  <h4 className="text-xs font-bold text-white font-space-grotesk tracking-wide uppercase">
-                    {alert.title}
-                  </h4>
+              <div className="flex justify-between items-start gap-3 pl-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${iconColor}`} />
+                  <h4 className="text-sm font-medium text-[var(--text-primary)] truncate">{alert.title}</h4>
                 </div>
                 <button
+                  type="button"
                   onClick={() => removeAlert(alert.id)}
-                  className="text-[10px] text-slate-500 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Dismiss notification"
+                  className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                 >
-                  ✕
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Cause and Resolution Details */}
-              <div className="space-y-2 text-[10px] pl-1 font-mono">
-                <div>
-                  <span className="text-slate-500 uppercase block font-bold tracking-wider">Cause:</span>
-                  <p className="text-slate-300 mt-0.5 leading-relaxed">{alert.cause}</p>
-                </div>
-                <div>
-                  <span className="text-slate-500 uppercase block font-bold tracking-wider">Next Step:</span>
-                  <p className="text-slate-300 mt-0.5 leading-relaxed">{alert.nextStep}</p>
-                </div>
+              <div className="space-y-1.5 text-xs pl-2 text-[var(--text-secondary)]">
+                <p className="leading-relaxed">{alert.cause}</p>
+                {alert.nextStep && <p className="text-[var(--text-muted)] leading-relaxed">{alert.nextStep}</p>}
               </div>
 
-              {/* Action Button */}
               {alert.link && (
-                <button
-                  onClick={() => {
-                    navigate(alert.link!);
-                    removeAlert(alert.id);
-                  }}
-                  className="mt-1 w-full py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-[9px] font-bold text-white uppercase tracking-widest transition-all cursor-pointer text-center"
-                >
-                  {alert.linkText || 'Execute Action'}
-                </button>
+                <div className="pl-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(alert.link!);
+                      removeAlert(alert.id);
+                    }}
+                    className="btn-press text-xs font-medium text-[var(--brand-accent)] hover:underline cursor-pointer"
+                  >
+                    {alert.linkText || 'Open view'} →
+                  </button>
+                </div>
               )}
             </motion.div>
           );

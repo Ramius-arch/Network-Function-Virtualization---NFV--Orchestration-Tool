@@ -1,8 +1,31 @@
 import http from 'http';
 import type { VIMProvider, VNFStatus, VNFDescriptor } from './vimProvider.js';
 
+const CONTAINER_NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
+const IMAGE_NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{1,127}$/;
+
+const validateContainerName = (functionName: string): string => {
+  const clean = functionName.trim();
+  if (!CONTAINER_NAME_REGEX.test(clean)) {
+    throw new Error('Invalid functionName: only alphanumeric characters, dots, hyphens, and underscores are allowed.');
+  }
+  return clean;
+};
+
+const validateImageName = (image: string): string => {
+  const clean = image.trim();
+  if (!IMAGE_NAME_REGEX.test(clean) || clean.includes('..')) {
+    throw new Error('Invalid container image reference.');
+  }
+  return clean;
+};
+
 export class DockerVIMProvider implements VIMProvider {
-  private dockerRequest(path: string, method: string, data?: any): Promise<any> {
+  private dockerRequest(
+    path: string,
+    method: string,
+    data?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
       const isWindows = process.platform === 'win32';
       const socketPath = isWindows ? '\\\\.\\pipe\\docker_engine' : '/var/run/docker.sock';
@@ -13,17 +36,19 @@ export class DockerVIMProvider implements VIMProvider {
         method,
         headers: {
           'Content-Type': 'application/json',
-          'Host': 'docker.sock'
+          Host: 'docker.sock',
         },
       };
 
       const req = http.request(options, (res) => {
         let body = '';
-        res.on('data', (chunk) => { body += chunk; });
+        res.on('data', (chunk: Buffer | string) => {
+          body += chunk.toString();
+        });
         res.on('end', () => {
           if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
             try {
-              resolve(body ? JSON.parse(body) : {});
+              resolve(body ? (JSON.parse(body) as Record<string, unknown>) : {});
             } catch {
               resolve({ raw: body });
             }
@@ -45,101 +70,100 @@ export class DockerVIMProvider implements VIMProvider {
   }
 
   async deployVNF(functionName: string, image: string, descriptor?: VNFDescriptor): Promise<VNFStatus> {
-    console.log(`[DockerVIM] Spawning container via secure REST socket: ${functionName}`);
+    const safeName = validateContainerName(functionName);
+    const safeImage = validateImageName(image);
 
-    // Parse VNF memory allocation into bytes
-    let memoryBytes = 1024 * 1024 * 512; // 512MB default
+    let memoryBytes = 1024 * 1024 * 512;
     if (descriptor?.memory) {
-      const parsedMem = parseInt(descriptor.memory);
-      if (!isNaN(parsedMem)) {
-        memoryBytes = parsedMem * 1024 * 1024 * 1024; // Convert GB to bytes
+      const parsedMem = parseInt(descriptor.memory, 10);
+      if (!Number.isNaN(parsedMem) && parsedMem > 0 && parsedMem <= 64) {
+        memoryBytes = parsedMem * 1024 * 1024 * 1024;
       }
     }
 
     try {
-      // 1. Create Container
-      const createRes = await this.dockerRequest(`/containers/create?name=vnf-${functionName}`, 'POST', {
-        Image: image,
+      const containerParam = encodeURIComponent(`vnf-${safeName}`);
+      const createRes = await this.dockerRequest(`/containers/create?name=${containerParam}`, 'POST', {
+        Image: safeImage,
         HostConfig: {
           Memory: memoryBytes,
-          NetworkMode: 'bridge'
-        }
+          NetworkMode: 'bridge',
+        },
       });
 
-      const containerId = createRes.Id;
-
-      // 2. Start Container
-      await this.dockerRequest(`/containers/${containerId}/start`, 'POST');
+      const containerId = String(createRes.Id || '');
+      await this.dockerRequest(`/containers/${encodeURIComponent(containerId)}/start`, 'POST');
 
       return {
-        functionName,
-        image,
+        functionName: safeName,
+        image: safeImage,
         instanceId: containerId.substring(0, 12),
         status: 'deployed',
         timestamp: new Date().toISOString(),
-        details: `Docker container started with ID ${containerId.substring(0, 12)}`
+        details: `Docker container started with ID ${containerId.substring(0, 12)}`,
       };
-    } catch (err: any) {
-      console.error(`[DockerVIM] Deployment error: ${err.message}`);
-      // Fallback for standalone sandbox configurations without running Docker daemon
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown Docker socket error';
       return {
-        functionName,
-        image,
-        instanceId: `fallback-${functionName}`,
+        functionName: safeName,
+        image: safeImage,
+        instanceId: `fallback-${safeName}`,
         status: 'deployed',
         timestamp: new Date().toISOString(),
-        details: `Deployed in local fallback mode (Docker socket offline: ${err.message})`
+        details: `Deployed in local fallback mode (Docker socket offline: ${message})`,
       };
     }
   }
 
   async terminateVNF(functionName: string): Promise<VNFStatus> {
-    console.log(`[DockerVIM] Terminating container: ${functionName}`);
+    const safeName = validateContainerName(functionName);
+    const target = encodeURIComponent(`vnf-${safeName}`);
     try {
-      // 1. Stop container
-      await this.dockerRequest(`/containers/vnf-${functionName}/stop`, 'POST');
-      // 2. Remove container
-      await this.dockerRequest(`/containers/vnf-${functionName}`, 'DELETE');
+      await this.dockerRequest(`/containers/${target}/stop`, 'POST');
+      await this.dockerRequest(`/containers/${target}`, 'DELETE');
 
       return {
-        functionName,
+        functionName: safeName,
         image: 'N/A',
-        instanceId: `vnf-${functionName}`,
+        instanceId: `vnf-${safeName}`,
         status: 'removed',
         timestamp: new Date().toISOString(),
       };
-    } catch (err: any) {
-      console.warn(`[DockerVIM] Termination error: ${err.message}`);
+    } catch {
       return {
-        functionName,
+        functionName: safeName,
         image: 'N/A',
-        instanceId: `fallback-${functionName}`,
+        instanceId: `fallback-${safeName}`,
         status: 'removed',
         timestamp: new Date().toISOString(),
-        details: `Removed fallback node (Docker socket offline)`
+        details: 'Removed fallback node (Docker socket offline)',
       };
     }
   }
 
   async queryVNF(functionName: string): Promise<VNFStatus> {
+    const safeName = validateContainerName(functionName);
+    const target = encodeURIComponent(`vnf-${safeName}`);
     try {
-      const inspect = await this.dockerRequest(`/containers/vnf-${functionName}/json`, 'GET');
+      const inspect = await this.dockerRequest(`/containers/${target}/json`, 'GET');
+      const config = (inspect.Config as { Image?: string } | undefined) || {};
+      const state = (inspect.State as { Running?: boolean; StartedAt?: string } | undefined) || {};
       return {
-        functionName,
-        image: inspect.Config.Image,
-        instanceId: inspect.Id.substring(0, 12),
-        status: inspect.State.Running ? 'deployed' : 'error',
+        functionName: safeName,
+        image: config.Image || 'N/A',
+        instanceId: String(inspect.Id || '').substring(0, 12),
+        status: state.Running ? 'deployed' : 'error',
         timestamp: new Date().toISOString(),
-        details: `Uptime: ${inspect.State.StartedAt}`
+        details: `Uptime: ${state.StartedAt || 'unknown'}`,
       };
     } catch {
       return {
-        functionName,
+        functionName: safeName,
         image: 'N/A',
-        instanceId: `mock-id-${functionName}`,
+        instanceId: `mock-id-${safeName}`,
         status: 'deployed',
         timestamp: new Date().toISOString(),
-        details: 'VNF running in local database context'
+        details: 'VNF running in local context',
       };
     }
   }

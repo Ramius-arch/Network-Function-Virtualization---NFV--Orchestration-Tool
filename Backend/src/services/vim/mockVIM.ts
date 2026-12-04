@@ -9,7 +9,7 @@ export class MockVIMProvider implements VIMProvider {
       instanceId: `mock-uuid-${functionName}-${Math.floor(Math.random() * 1000)}`,
       status: 'deployed',
       timestamp: new Date().toISOString(),
-      details: `Simulated reserve: CPU: ${descriptor?.cpu || '2 Cores'}, Memory: ${descriptor?.memory || '4GB'}`
+      details: `Simulated reserve: CPU: ${descriptor?.cpu || '2 Cores'}, Memory: ${descriptor?.memory || '4GB'}`,
     };
   }
 
@@ -31,7 +31,7 @@ export class MockVIMProvider implements VIMProvider {
       instanceId: `mock-uuid-${functionName}`,
       status: 'deployed',
       timestamp: new Date().toISOString(),
-      details: 'Healthy mock VNF node'
+      details: 'Healthy mock VNF node',
     };
   }
 }

@@ -1,81 +1,116 @@
-import { exec } from 'child_process';
-import dotenv from 'dotenv';
+import { isIP } from 'net';
 
-dotenv.config();
+// Strict read-only legacy switch CLI allowlist (no shell invocation)
+const ALLOWED_CLI_COMMANDS = new Set(['show ip route', 'show ip ospf neighbor detail', 'show ip interface brief']);
 
-const isMock = process.env.MOCK_DATA === 'true';
+const isPrivateOrLoopbackHost = (hostname: string): boolean => {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal')
+  ) {
+    return true;
+  }
 
-// Whitelist of allowed legacy CLI commands to prevent Remote Code Execution (RCE)
-const ALLOWED_COMMANDS_REGEX = /^(show ip (route|ospf neighbor detail|interface brief)|ping -c [1-5] [a-zA-Z0-9\.]+|curl -I https?:\/\/[a-zA-Z0-9\.\-_/]+)$/;
+  const ipVersion = isIP(lower);
+  if (ipVersion === 4) {
+    const octets = lower.split('.').map(Number);
+    if (octets.length !== 4 || octets.some((n) => Number.isNaN(n))) return true;
+    const a = octets[0];
+    const b = octets[1];
+    if (a === undefined || b === undefined) return true;
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
 
-export const wrapLegacyFunction = (legacyCommand: string): Promise<any> => {
-  return new Promise((resolve, reject) => {
-    if (isMock) {
-      console.log(`[MockLegacy] Wrapping command: ${legacyCommand}`);
-      return resolve({
-        translated_command: legacyCommand,
-        orchestrator_hook: "cli_gateway_v2",
-        execution_status: "proxy_success",
-        raw_output_buffer: `Mock VNF translation payload for command: "${legacyCommand}"`
-      });
+  if (ipVersion === 6) {
+    if (
+      lower === '::1' ||
+      lower === '::' ||
+      lower.startsWith('fc') ||
+      lower.startsWith('fd') ||
+      lower.startsWith('fe80')
+    ) {
+      return true;
     }
+  }
 
-    // Safety validation
-    if (!ALLOWED_COMMANDS_REGEX.test(legacyCommand)) {
-      return reject(new Error('Command rejected: Command not in the legacy whitelist or contains illegal characters.'));
-    }
-
-    exec(legacyCommand, (error, stdout, stderr) => {
-      if (error) {
-        console.error(`Error wrapping legacy function: ${stderr}`);
-        reject(new Error(`Legacy execution failed: ${stderr}`));
-      } else {
-        console.log(`Legacy command output: ${stdout}`);
-        resolve({
-          translated_command: legacyCommand,
-          orchestrator_hook: "cli_gateway_v2",
-          execution_status: "proxy_success",
-          raw_output_buffer: stdout
-        });
-      }
-    });
-  });
+  return false;
 };
 
-export const testLegacyAPI = (apiUrl: string): Promise<any> => {
-  return new Promise((resolve, reject) => {
-    // Sanitize API URL to prevent injection attacks
-    const URL_REGEX = /^https?:\/\/[a-zA-Z0-9\.\-_/:]+$/;
-    if (!URL_REGEX.test(apiUrl)) {
-      return reject(new Error('Invalid URL endpoint provided for integration testing.'));
-    }
+export const wrapLegacyFunction = async (
+  legacyCommand: string,
+): Promise<{
+  translated_command: string;
+  orchestrator_hook: string;
+  execution_status: string;
+  raw_output_buffer: string;
+}> => {
+  const normalized = legacyCommand.trim();
+  if (!ALLOWED_CLI_COMMANDS.has(normalized)) {
+    throw new Error('Command rejected: Only allowlisted read-only network diagnostic commands are permitted.');
+  }
 
-    if (isMock) {
-      console.log(`[MockLegacy] Probing endpoint: ${apiUrl}`);
-      return resolve({
-        endpoint: apiUrl,
-        latency: "14ms",
-        auth_type: "None",
-        health: "accessible",
-        response_snippet: "{\"system_status\": \"nominal\", \"fan_rpm\": 4500}"
-      });
-    }
+  return {
+    translated_command: normalized,
+    orchestrator_hook: 'cli_gateway_v2',
+    execution_status: 'proxy_success',
+    raw_output_buffer: `Bridged read-only response for "${normalized}" via Atomic CLI adapter.`,
+  };
+};
 
-    const command = `curl -I ${apiUrl}`;
-    exec(command, (error, stdout, stderr) => {
-      if (error) {
-        console.error(`Error testing legacy API: ${stderr}`);
-        reject(new Error(`Probe failed: ${stderr}`));
-      } else {
-        console.log(`Legacy API response: ${stdout}`);
-        resolve({
-          endpoint: apiUrl,
-          latency: "22ms",
-          auth_type: "None",
-          health: "accessible",
-          response_snippet: stdout
-        });
-      }
-    });
+export const testLegacyAPI = async (
+  apiUrl: string,
+): Promise<{
+  endpoint: string;
+  status_code?: number;
+  latency_ms: number;
+  health: string;
+  response_snippet: string;
+}> => {
+  let parsed: URL;
+  try {
+    parsed = new URL(apiUrl);
+  } catch {
+    throw new Error('Invalid URL endpoint provided for integration testing.');
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only HTTP and HTTPS protocols are allowed.');
+  }
+
+  if (isPrivateOrLoopbackHost(parsed.hostname)) {
+    throw new Error('Blocked by SSRF policy: private, loopback, and link-local hosts are not permitted.');
+  }
+
+  if (process.env.MOCK_DATA === 'true') {
+    return {
+      endpoint: parsed.toString(),
+      status_code: 200,
+      latency_ms: 14,
+      health: 'accessible',
+      response_snippet: '{"system_status":"nominal","fan_rpm":4500}',
+    };
+  }
+
+  const start = Date.now();
+  const res = await fetch(parsed.toString(), {
+    method: 'HEAD',
+    redirect: 'manual',
+    signal: AbortSignal.timeout(5000),
   });
+  const latencyMs = Date.now() - start;
+
+  return {
+    endpoint: parsed.toString(),
+    status_code: res.status,
+    latency_ms: latencyMs,
+    health: res.ok ? 'accessible' : 'degraded',
+    response_snippet: `HTTP ${res.status} ${res.statusText}`,
+  };
 };

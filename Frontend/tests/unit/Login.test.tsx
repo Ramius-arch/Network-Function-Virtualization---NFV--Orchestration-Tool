@@ -1,18 +1,18 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import Login from '../../src/components/Login';
-import { AuthProvider } from '../../src/context/AuthContext'; // Import AuthProvider for context
+import { AuthProvider } from '../../src/context/AuthContext';
 
-// Mock fetch API
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 describe('Login Component', () => {
   beforeEach(() => {
     mockFetch.mockReset();
+    localStorage.clear();
   });
 
-  it('renders login form correctly', () => {
+  it('renders sign-in form and sandbox option correctly', () => {
     render(
       <AuthProvider>
         <Login onLoginSuccess={() => {}} />
@@ -20,13 +20,15 @@ describe('Login Component', () => {
     );
 
     expect(screen.getByLabelText(/username/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /login/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^sign in$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /launch sandbox/i })).toBeInTheDocument();
   });
 
   it('shows error message on failed login', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
+      status: 401,
       json: async () => ({ message: 'Invalid credentials' }),
     });
 
@@ -37,11 +39,11 @@ describe('Login Component', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/username/i), { target: { value: 'test' } });
-    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'wrong' } });
-    fireEvent.click(screen.getByRole('button', { name: /login/i }));
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/invalid credentials/i)).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(/invalid credentials/i);
     });
   });
 
@@ -49,6 +51,7 @@ describe('Login Component', () => {
     const onLoginSuccess = vi.fn();
     mockFetch.mockResolvedValueOnce({
       ok: true,
+      status: 200,
       json: async () => ({ token: 'mock_token' }),
     });
 
@@ -59,8 +62,8 @@ describe('Login Component', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/username/i), { target: { value: 'testuser' } });
-    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'password123' } });
-    fireEvent.click(screen.getByRole('button', { name: /login/i }));
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
 
     await waitFor(() => {
       expect(onLoginSuccess).toHaveBeenCalledTimes(1);

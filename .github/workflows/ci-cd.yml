@@ -12,41 +12,55 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  verify-and-build:
     runs-on: ubuntu-latest
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v3
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-    - name: Set up Node.js
-      uses: actions/setup-node@v3
-      with:
-        node-version: 22
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
-    - name: Install dependencies and build backend
-      working-directory: ./Backend
-      run: |
-        npm install
-        npm run build
+      - name: Install, lint, test, and build backend
+        working-directory: ./Backend
+        run: |
+          npm install
+          npm run lint
+          npm test
+          npm run build
 
-    - name: Install dependencies and build frontend
-      working-directory: ./Frontend
-      run: |
-        npm install
-        npm run build
+      - name: Install, lint, test, and build frontend
+        working-directory: ./Frontend
+        env:
+          VITE_BASE_PATH: /Network-Function-Virtualization---NFV--Orchestration-Tool/
+        run: |
+          npm install
+          npm run lint
+          npm test
+          npm run build
 
-    - name: Docker build (verification only)
-      uses: docker/build-push-action@v4
-      with:
-        context: .
-        push: false
-        tags: user/app:latest
+      - name: Verify Docker frontend image build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: frontend
+          push: false
+          tags: atomic-nfv-frontend:latest
 
-    # Automated deploy to GitHub Pages (runs only on push to main branch)
-    - name: Deploy to GitHub Pages
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-      uses: peaceiris/actions-gh-pages@v3
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_dir: ./Frontend/dist
+      - name: Verify Docker backend build stage
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: backend-builder
+          push: false
+          tags: atomic-nfv-backend:latest
+
+      - name: Deploy to GitHub Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./Frontend/dist

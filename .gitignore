@@ -22,6 +22,9 @@ out/
 .env.production.local
 Frontend/.env*
 Backend/.env*
+!.env.example
+!Frontend/.env.example
+!Backend/.env.example
 
 # Logs
 npm-debug.log*
@@ -92,3 +95,4 @@ user_console_check.md
 
 # Local Netlify folder
 .netlify
+errorlog.txt

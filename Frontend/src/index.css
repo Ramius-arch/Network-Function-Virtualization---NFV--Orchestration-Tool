@@ -1,196 +1,474 @@
-@import "tailwindcss";
-
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700&family=Space+Grotesk:wght@300;400;500;600;700&family=Fira+Code:wght@400;700&display=swap');
+@import 'tailwindcss';
 
 @theme {
-  --color-background: #030712;
-  --color-primary: #8B5CF6;
-  --color-secondary: #10B981;
-  --color-accent: #EC4899;
-  --color-text: #F8FAFC;
-  
-  --font-sans: 'Archivo', system-ui, sans-serif;
-  --font-space-grotesk: 'Space Grotesk', sans-serif;
-  --font-orbitron: 'Space Grotesk', sans-serif;
+  --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-accent: var(--brand-accent);
+  --color-accent-hover: var(--brand-accent-hover);
+  --color-ok: var(--status-ok);
+  --color-warn: var(--status-warn);
+  --color-danger: var(--status-danger);
 }
 
-:root {
-  font-family: 'Archivo', system-ui, sans-serif;
+:root,
+html[data-theme='dark'] {
+  --bg-canvas: #090a0c;
+  --bg-surface: #111317;
+  --bg-elevated: #171a21;
+  --border-subtle: #222630;
+  --border-strong: #323846;
+
+  --text-primary: #f2f4f8;
+  --text-secondary: #9ea6b8;
+  --text-muted: #70798c;
+
+  --brand-accent: #3b82f6;
+  --brand-accent-hover: #2563eb;
+  --brand-accent-soft: rgba(59, 130, 246, 0.12);
+
+  --status-ok: #22c55e;
+  --status-warn: #f59e0b;
+  --status-danger: #ef4444;
+
+  --grid-line: rgba(255, 255, 255, 0.03);
+  --shadow-elevated: 0 20px 50px -20px rgba(0, 0, 0, 0.65);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  font-family: var(--font-sans);
+  font-size: 16px;
   line-height: 1.5;
-  font-weight: 400;
-
   color-scheme: dark;
-  color: #F8FAFC;
-  background-color: #030712;
-
+  color: var(--text-primary);
+  background-color: var(--bg-canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
 
-  min-height: 100%;
+html[data-theme='light'] {
+  --bg-canvas: #f6f7f9;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eef0f4;
+  --border-subtle: #e2e6ee;
+  --border-strong: #c9d0de;
+
+  --text-primary: #0f131a;
+  --text-secondary: #4a5366;
+  --text-muted: #687387;
+
+  --brand-accent: #2563eb;
+  --brand-accent-hover: #1d4ed8;
+  --brand-accent-soft: rgba(37, 99, 235, 0.1);
+
+  --status-ok: #15803d;
+  --status-warn: #b45309;
+  --status-danger: #dc2626;
+
+  --grid-line: rgba(15, 19, 26, 0.045);
+  --shadow-elevated: 0 18px 40px -20px rgba(15, 19, 26, 0.14);
+
+  color-scheme: light;
+}
+
+/* Functional Accessibility Font Scaling */
+html.font-size-small {
+  font-size: 14px;
+}
+
+html.font-size-medium {
+  font-size: 16px;
+}
+
+html.font-size-large {
+  font-size: 18px;
+}
+
+/* Functional High Contrast Mode (Both Dark & Light) */
+html.high-contrast[data-theme='dark'],
+html.high-contrast:not([data-theme='light']) {
+  --bg-canvas: #040506;
+  --bg-surface: #0b0d11;
+  --bg-elevated: #141821;
+  --border-subtle: #4b5568;
+  --border-strong: #748099;
+  --text-primary: #ffffff;
+  --text-secondary: #d7dde8;
+  --text-muted: #aeb7c8;
+  --brand-accent: #60a5fa;
+  --brand-accent-hover: #93c5fd;
+}
+
+html.high-contrast[data-theme='light'] {
+  --bg-canvas: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #edf0f5;
+  --border-subtle: #647087;
+  --border-strong: #1e2430;
+  --text-primary: #05070a;
+  --text-secondary: #1e2430;
+  --text-muted: #394254;
+  --brand-accent: #1d4ed8;
 }
 
 html,
 body,
 #root {
   min-height: 100%;
-  background-color: #030712;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
-  background-color: #030712;
 }
 
-/* Typography Overrides for Premium Aesthetic */
-h1, h2, h3, h4, h5, h6 {
-  font-family: 'Space Grotesk', sans-serif;
-  letter-spacing: -0.02em;
+/* Subtle architectural grid texture for technical canvases only */
+.ops-grid-bg {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
-a {
-  font-weight: 500;
-  color: #8B5CF6; /* Violet */
-  text-decoration: inherit;
-  transition: color 0.2s ease;
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
-a:hover {
-  color: #06B6D4; /* Cyan */
+/* Matte architectural panel */
+.ops-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
 }
 
-/* Reset default browser lists for navbar */
-ul, ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.ops-panel-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
 }
 
-/* ===== Premium Bento Card System (21st.dev / Magic UI) ===== */
-.bento-grid {
-  display: grid;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: 24px;
+/* Crisp form inputs */
+.ops-input {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.625rem 0.875rem;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  transition:
+    border-color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
 }
 
-@media (min-width: 768px) {
-  .bento-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-auto-rows: 240px;
+.ops-input::placeholder {
+  color: var(--text-muted);
+}
+
+.ops-input:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.ops-input:focus-visible {
+  outline: none;
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 3px var(--brand-accent-soft);
+}
+
+/* Universal tactile button feedback & keyboard focus rings */
+button,
+a,
+select,
+input,
+textarea {
+  outline-offset: 2px;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--brand-accent);
+}
+
+.btn-press {
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.btn-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Gate hover elevation strictly to fine pointers */
+@media (hover: hover) and (pointer: fine) {
+  .card-interactive {
+    transition:
+      border-color 160ms var(--ease-out),
+      background-color 160ms var(--ease-out);
+  }
+
+  .card-interactive:hover {
+    border-color: var(--border-strong);
+    background-color: var(--bg-elevated);
   }
 }
 
-.bento-card {
-  position: relative;
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 24px;
-  padding: 32px;
+/* Clean custom scrollbars */
+.ops-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ops-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ops-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 999px;
+}
+
+.ops-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* ReactFlow chrome overrides */
+.react-flow__controls {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), 
-              border-color 0.4s ease, 
-              box-shadow 0.4s ease;
-  will-change: transform;
 }
 
-.bento-card:hover {
-  transform: translateY(-6px);
-  border-color: rgba(139, 92, 246, 0.3);
-  box-shadow: 0 30px 60px -15px rgba(15, 23, 42, 0.5), 
-              0 0 50px -10px rgba(139, 92, 246, 0.15);
+.react-flow__controls-button {
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  fill: var(--text-secondary) !important;
+  color: var(--text-secondary) !important;
 }
 
-/* Figma-style Dot Grid inside cards */
-.glow-dot-pattern {
-  position: absolute;
+.react-flow__controls-button:hover {
+  background: var(--bg-elevated) !important;
+  fill: var(--text-primary) !important;
+}
+
+.react-flow__attribution {
+  display: none !important;
+}
+
+/* ── Hero Cursor-as-Torch Stage ──────────────────────────────────────────── */
+.hero-flashlight-stage {
+  --lx: 72%;
+  --ly: 38%;
+  --emitter-rgb: 238, 244, 255;
+}
+
+.hero-flashlight-stage[data-posture='inspect'] {
+  --emitter-rgb: 59, 130, 246;
+}
+
+.hero-flashlight-stage[data-posture='failover'] {
+  --emitter-rgb: 245, 158, 11;
+}
+
+html[data-theme='light'] .hero-flashlight-stage {
+  --emitter-rgb: 37, 99, 235;
+}
+
+html[data-theme='light'] .hero-flashlight-stage[data-posture='failover'] {
+  --emitter-rgb: 180, 83, 9;
+}
+
+/* Architectural coordinate micro-grid illuminated exclusively inside the cursor torch cone */
+.hero-revealed-grid {
+  background-image:
+    radial-gradient(circle, rgba(var(--emitter-rgb), 0.34) 1px, transparent 1px),
+    linear-gradient(to right, rgba(var(--emitter-rgb), 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--emitter-rgb), 0.065) 1px, transparent 1px);
+  background-size:
+    28px 28px,
+    112px 112px,
+    112px 112px;
+  mask-image: radial-gradient(
+    380px circle at var(--lx) var(--ly),
+    rgba(0, 0, 0, 0.96) 0%,
+    rgba(0, 0, 0, 0.38) 44%,
+    transparent 76%
+  );
+  -webkit-mask-image: radial-gradient(
+    380px circle at var(--lx) var(--ly),
+    rgba(0, 0, 0, 0.96) 0%,
+    rgba(0, 0, 0, 0.38) 44%,
+    transparent 76%
+  );
+}
+
+/* Volumetric cursor torch wash (tight luminous focal core + smooth studio falloff) */
+.hero-flashlight-wash {
+  background:
+    radial-gradient(170px circle at var(--lx) var(--ly), rgba(var(--emitter-rgb), 0.2), transparent 72%),
+    radial-gradient(
+      640px circle at var(--lx) var(--ly),
+      rgba(var(--emitter-rgb), 0.09),
+      rgba(59, 130, 246, 0.03) 44%,
+      transparent 74%
+    );
+}
+
+html[data-theme='light'] .hero-flashlight-wash {
+  background:
+    radial-gradient(170px circle at var(--lx) var(--ly), rgba(var(--emitter-rgb), 0.13), transparent 70%),
+    radial-gradient(
+      640px circle at var(--lx) var(--ly),
+      rgba(var(--emitter-rgb), 0.06),
+      rgba(15, 23, 42, 0.02) 45%,
+      transparent 74%
+    );
+}
+
+/* ── Agency-Tier Machined Landing Surface Primitives ─────────────────────── */
+html {
+  scroll-behavior: smooth;
+}
+
+.landing-grain {
+  position: fixed;
   inset: 0;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
-  background-size: 16px 16px;
-  mask-image: radial-gradient(circle at center, black 40%, transparent 100%);
   pointer-events: none;
-  z-index: 0;
+  z-index: 30;
+  opacity: 0.028;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
 }
 
-/* Border Beam Flow Laser Animation (21st.dev specialty) */
-.border-beam {
-  position: relative;
+html[data-theme='light'] .landing-grain {
+  opacity: 0.018;
 }
 
-.border-beam::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: linear-gradient(90deg, transparent, #8B5CF6, #06B6D4, transparent);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-  background-size: 200% 200%;
-  animation: border-beam-flow 4s linear infinite;
-  opacity: 0;
-  transition: opacity 0.5s ease;
+.island-nav {
+  background: rgba(13, 15, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 12px 32px -12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
-.border-beam:hover::after {
-  opacity: 1;
+html[data-theme='light'] .island-nav {
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    0 12px 32px -14px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
-@keyframes border-beam-flow {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
+/* Machined Double-Bezel (outer chassis tray + concentric inner core) */
+.bezel-outer {
+  border-radius: 22px;
+  padding: 6px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.038) 0%, rgba(255, 255, 255, 0.01) 100%);
+  border: 1px solid var(--border-subtle);
 }
 
-/* Shifting background blob */
-.card-glow-blob {
-  position: absolute;
-  top: -40px;
-  right: -40px;
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(139, 92, 246, 0.15) 0%, transparent 70%);
-  filter: blur(20px);
-  pointer-events: none;
-  z-index: 0;
-  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+html[data-theme='light'] .bezel-outer {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.025) 0%, rgba(15, 23, 42, 0.012) 100%);
 }
 
-.bento-card:hover .card-glow-blob {
-  transform: scale(1.4) translate(-20px, 20px);
+.bezel-inner {
+  border-radius: 16px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
 }
 
-/* Modern Input Polish */
-.premium-input {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  padding: 12px 16px;
-  color: #F8FAFC;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+html[data-theme='light'] .bezel-inner {
+  box-shadow:
+    0 8px 24px -16px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
-.premium-input:focus {
-  outline: none;
-  border-color: #8B5CF6;
-  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2);
+.bezel-card-hover {
+  transition:
+    border-color 220ms var(--ease-out),
+    background-color 220ms var(--ease-out),
+    transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Custom telemetry grid animations */
-.telemetry-grid-line {
-  stroke-dasharray: 6 6;
-  animation: grid-dash 2s linear infinite;
+@media (hover: hover) and (pointer: fine) {
+  .bezel-card-hover:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-2px);
+  }
 }
 
-@keyframes grid-dash {
-  to { stroke-dashoffset: -20; }
+/* Animated fiber-link packet flow along SVG service chain paths */
+@keyframes nfvPacketDash {
+  to {
+    stroke-dashoffset: -40;
+  }
+}
+
+.nfv-packet-flow {
+  stroke-dasharray: 5 15;
+  animation: nfvPacketDash 1.15s linear infinite;
+}
+
+.nfv-packet-flow-slow {
+  stroke-dasharray: 3 17;
+  animation: nfvPacketDash 2.6s linear infinite;
+}
+
+/* Tactile CTA button-in-button trailing icon choreography */
+.cta-pill {
+  transition:
+    transform 160ms var(--ease-out),
+    opacity 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.cta-pill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cta-pill-icon {
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cta-pill:hover .cta-pill-icon {
+    transform: translateX(2px) scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
