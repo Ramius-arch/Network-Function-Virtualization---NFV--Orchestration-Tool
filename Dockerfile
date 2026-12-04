@@ -1,5 +1,5 @@
 # Stage 1: Build Backend
-FROM node:22-alpine AS backend-builder
+FROM node:24-alpine AS backend-builder
 WORKDIR /app/backend
 COPY Backend/package.json ./
 RUN npm install
@@ -7,7 +7,7 @@ COPY Backend/ .
 RUN npm run build
 
 # Stage 2: Build Frontend
-FROM node:22-alpine AS frontend-builder
+FROM node:24-alpine AS frontend-builder
 WORKDIR /app/frontend
 COPY Frontend/package.json ./
 RUN npm install
