@@ -4,6 +4,9 @@ import typescriptParser from '@typescript-eslint/parser';
 
 export default [
   {
+    ignores: ['dist/**', 'node_modules/**', 'tests/**', '*.js', '*.cjs'],
+  },
+  {
     files: ['src/**/*.ts'],
     languageOptions: {
       parser: typescriptParser,

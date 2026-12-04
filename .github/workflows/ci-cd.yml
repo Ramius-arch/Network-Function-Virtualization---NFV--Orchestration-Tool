@@ -43,20 +43,10 @@ jobs:
           npm run build
 
       - name: Verify Docker frontend image build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: frontend
-          push: false
-          tags: atomic-nfv-frontend:latest
+        run: docker build --target frontend -t atomic-nfv-frontend:latest .
 
       - name: Verify Docker backend build stage
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: backend-builder
-          push: false
-          tags: atomic-nfv-backend:latest
+        run: docker build --target backend-builder -t atomic-nfv-backend:latest .
 
       - name: Deploy to GitHub Pages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
